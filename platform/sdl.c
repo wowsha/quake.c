@@ -1,0 +1,374 @@
+/* Linux, macOS, Windows and anything else SDL2 runs on. */
+#include <SDL.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
+
+#include "platform.h"
+
+#define MAX_WORKERS 15
+
+static SDL_Window *window;
+static SDL_Renderer *renderer;
+static SDL_Texture *texture;
+static SDL_GLContext context;
+static int texture_w, texture_h;
+static SDL_AudioDeviceID audio;
+
+static struct {
+    SDL_Thread *threads[MAX_WORKERS];
+    SDL_sem *start, *done;
+    SDL_atomic_t next;
+    void (*fn)(int, int, void *);
+    void *ctx;
+    int count, workers;
+    bool quit;
+} pool;
+
+/* a wheel notch is a press and release; typed text can be several characters */
+static event_t queue[64];
+static int queue_head, queue_len;
+
+static void push(event_type_t type, int key, bool down)
+{
+    event_t *e;
+    if (queue_len == 64) return;
+    e = &queue[(queue_head + queue_len++) % 64];
+    memset(e, 0, sizeof(*e));
+    e->type = type;
+    e->key = key;
+    e->down = down;
+}
+
+/* ---- threads -------------------------------------------------------------- */
+
+static void run_jobs(void)
+{
+    int i;
+    while ((i = SDL_AtomicAdd(&pool.next, 1)) < pool.count) pool.fn(i, pool.count, pool.ctx);
+}
+
+static int worker(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        SDL_SemWait(pool.start);
+        if (pool.quit) return 0;
+        run_jobs();
+        SDL_SemPost(pool.done);
+    }
+}
+
+static void start_threads(void)
+{
+    const char *asked = SDL_getenv("QUAKEC_THREADS");
+    int n = asked ? SDL_atoi(asked) : SDL_GetCPUCount(), i;
+    n = clampi(n, 1, MAX_WORKERS + 1) - 1;      /* this thread works too */
+    pool.start = SDL_CreateSemaphore(0);
+    pool.done = SDL_CreateSemaphore(0);
+    if (!pool.start || !pool.done) return;
+    for (i = 0; i < n; i++) {
+        pool.threads[i] = SDL_CreateThread(worker, "raster", NULL);
+        if (!pool.threads[i]) break;
+        pool.workers++;
+    }
+}
+
+int plat_threads(void) { return pool.workers + 1; }
+
+void plat_parallel(void (*fn)(int, int, void *), void *ctx, int count)
+{
+    int i;
+    pool.fn = fn;
+    pool.ctx = ctx;
+    pool.count = count;
+    SDL_AtomicSet(&pool.next, 0);
+    for (i = 0; i < pool.workers; i++) SDL_SemPost(pool.start);
+    run_jobs();
+    for (i = 0; i < pool.workers; i++) SDL_SemWait(pool.done);
+}
+
+/* ---- start and stop ------------------------------------------------------- */
+
+bool plat_init(int argc, char **argv)
+{
+    SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "system");
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "SDL: %s\n", SDL_GetError());
+        return false;
+    }
+    start_threads();
+    SDL_StartTextInput();
+    return true;
+}
+
+static void destroy_video(void)
+{
+    if (texture) SDL_DestroyTexture(texture);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (context) SDL_GL_DeleteContext(context);
+    if (window) SDL_DestroyWindow(window);
+    texture = NULL;
+    renderer = NULL;
+    context = NULL;
+    window = NULL;
+}
+
+void plat_shutdown(void)
+{
+    int i;
+    pool.quit = true;
+    for (i = 0; i < pool.workers; i++) SDL_SemPost(pool.start);
+    for (i = 0; i < pool.workers; i++) SDL_WaitThread(pool.threads[i], NULL);
+    pool.workers = 0;
+    if (audio) SDL_CloseAudioDevice(audio);
+    audio = 0;
+    destroy_video();
+    SDL_Quit();
+}
+
+void plat_error_box(const char *text)
+{
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, ENGINE_NAME, text, window);
+}
+
+/* ---- video ---------------------------------------------------------------- */
+
+bool plat_set_video(int width, int height, bool fullscreen, bool gl)
+{
+    Uint32 flags = SDL_WINDOW_RESIZABLE;
+    destroy_video();
+    if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (gl) {
+        flags |= SDL_WINDOW_OPENGL;
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    }
+    window = SDL_CreateWindow(ENGINE_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
+    if (!window) {
+        fprintf(stderr, "SDL: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_SetWindowMinimumSize(window, 320, 200);
+    if (gl) {
+        context = SDL_GL_CreateContext(window);
+        if (!context) {
+            fprintf(stderr, "SDL: %s\n", SDL_GetError());
+            destroy_video();
+            return false;
+        }
+        SDL_GL_SetSwapInterval(SDL_getenv("QUAKEC_NOVSYNC") ? 0 : 1);
+    } else {
+        renderer = SDL_CreateRenderer(window, -1, 0);
+        if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+        if (!renderer) {
+            fprintf(stderr, "SDL: %s\n", SDL_GetError());
+            destroy_video();
+            return false;
+        }
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    }
+    return true;
+}
+
+void plat_get_size(int *width, int *height)
+{
+    *width = *height = 0;
+    if (context) SDL_GL_GetDrawableSize(window, width, height);
+    else if (renderer) SDL_GetRendererOutputSize(renderer, width, height);
+}
+
+void plat_present(const uint32_t *pixels, int width, int height)
+{
+    if (!renderer) return;
+    if (!texture || width != texture_w || height != texture_h) {
+        if (texture) SDL_DestroyTexture(texture);
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+        texture_w = width;
+        texture_h = height;
+        if (!texture) return;
+    }
+    SDL_UpdateTexture(texture, NULL, pixels, width * 4);
+    SDL_RenderCopy(renderer, texture, NULL, NULL);
+    SDL_RenderPresent(renderer);
+}
+
+void *plat_gl_proc(const char *name) { return SDL_GL_GetProcAddress(name); }
+
+void plat_gl_swap(void) { SDL_GL_SwapWindow(window); }
+
+/* ---- input ---------------------------------------------------------------- */
+
+static int key_of(const SDL_Keysym *k)
+{
+    SDL_Keycode c = k->sym;
+    if (k->scancode == SDL_SCANCODE_GRAVE) return '`';
+    switch (c) {
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: return K_ENTER;
+    case SDLK_ESCAPE: return K_ESCAPE;
+    case SDLK_BACKSPACE: return K_BACKSPACE;
+    case SDLK_TAB: return K_TAB;
+    case SDLK_UP: return K_UPARROW;
+    case SDLK_DOWN: return K_DOWNARROW;
+    case SDLK_LEFT: return K_LEFTARROW;
+    case SDLK_RIGHT: return K_RIGHTARROW;
+    case SDLK_LSHIFT:
+    case SDLK_RSHIFT: return K_SHIFT;
+    case SDLK_LCTRL:
+    case SDLK_RCTRL: return K_CTRL;
+    case SDLK_LALT:
+    case SDLK_RALT: return K_ALT;
+    case SDLK_F1: return K_F1;
+    case SDLK_F2: return K_F2;
+    case SDLK_F3: return K_F3;
+    case SDLK_F4: return K_F4;
+    case SDLK_F5: return K_F5;
+    case SDLK_F6: return K_F6;
+    case SDLK_F7: return K_F7;
+    case SDLK_F8: return K_F8;
+    case SDLK_F9: return K_F9;
+    case SDLK_F10: return K_F10;
+    case SDLK_F11: return K_F11;
+    case SDLK_F12: return K_F12;
+    case SDLK_INSERT: return K_INS;
+    case SDLK_DELETE: return K_DEL;
+    case SDLK_PAGEDOWN: return K_PGDN;
+    case SDLK_PAGEUP: return K_PGUP;
+    case SDLK_HOME: return K_HOME;
+    case SDLK_END: return K_END;
+    case SDLK_PAUSE: return K_PAUSE;
+    case SDLK_KP_PLUS: return '+';
+    case SDLK_KP_MINUS: return '-';
+    default: return c >= 32 && c < 127 ? (int)c : 0;
+    }
+}
+
+static void mouse_position(int x, int y)
+{
+    int ww, wh, fw, fh;
+    if (queue_len == 64) return;
+    SDL_GetWindowSize(window, &ww, &wh);
+    plat_get_size(&fw, &fh);
+    push(EV_MOUSEPOS, 0, false);
+    queue[(queue_head + queue_len - 1) % 64].x = ww ? x * fw / ww : x;
+    queue[(queue_head + queue_len - 1) % 64].y = wh ? y * fh / wh : y;
+}
+
+static void translate(const SDL_Event *e)
+{
+    static const int buttons[] = { 0, K_MOUSE1, K_MOUSE3, K_MOUSE2, K_MOUSE4, K_MOUSE5 };
+    int k;
+    switch (e->type) {
+    case SDL_QUIT: push(EV_QUIT, 0, false); break;
+    case SDL_KEYDOWN:
+    case SDL_KEYUP:
+        if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_RETURN && (e->key.keysym.mod & KMOD_ALT)) {
+            cvar_setf("vid_fullscreen", cvar_value("vid_fullscreen") ? 0 : 1);
+            break;
+        }
+        if ((k = key_of(&e->key.keysym)) != 0) push(EV_KEY, k, e->type == SDL_KEYDOWN);
+        break;
+    case SDL_TEXTINPUT:
+        for (k = 0; e->text.text[k]; k++)
+            if ((unsigned char)e->text.text[k] >= 32 && (unsigned char)e->text.text[k] < 127)
+                push(EV_CHAR, e->text.text[k], true);
+        break;
+    case SDL_MOUSEMOTION:
+        if (SDL_GetRelativeMouseMode()) {
+            push(EV_MOUSEMOVE, 0, false);
+            if (queue_len) {
+                queue[(queue_head + queue_len - 1) % 64].dx = (float)e->motion.xrel;
+                queue[(queue_head + queue_len - 1) % 64].dy = (float)e->motion.yrel;
+            }
+        } else {
+            mouse_position(e->motion.x, e->motion.y);
+        }
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP:
+        if (e->button.button >= 1 && e->button.button <= 5)
+            push(EV_KEY, buttons[e->button.button], e->type == SDL_MOUSEBUTTONDOWN);
+        break;
+    case SDL_MOUSEWHEEL:
+        if (e->wheel.y) {
+            k = e->wheel.y > 0 ? K_MWHEELUP : K_MWHEELDOWN;
+            push(EV_KEY, k, true);
+            push(EV_KEY, k, false);
+        }
+        break;
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) push(EV_FOCUSLOST, 0, false);
+        else if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+            push(EV_RESIZE, 0, false);
+        break;
+    }
+}
+
+bool plat_poll(event_t *ev)
+{
+    SDL_Event e;
+    while (queue_len < 32 && SDL_PollEvent(&e)) translate(&e);
+    if (!queue_len) return false;
+    *ev = queue[queue_head];
+    queue_head = (queue_head + 1) % 64;
+    queue_len--;
+    return true;
+}
+
+void plat_mouse_capture(bool on) { SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE); }
+
+/* ---- time, audio and files ------------------------------------------------ */
+
+double plat_time(void)
+{
+    static Uint64 start;
+    if (!start) start = SDL_GetPerformanceCounter();
+    return (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+}
+
+void plat_sleep(int ms) { SDL_Delay((Uint32)ms); }
+
+bool plat_audio_open(int rate)
+{
+    SDL_AudioSpec want;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return false;
+    memset(&want, 0, sizeof(want));
+    want.freq = rate;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 512;
+    audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+    if (!audio) return false;
+    SDL_PauseAudioDevice(audio, 0);
+    return true;
+}
+
+int plat_audio_queued(void) { return (int)(SDL_GetQueuedAudioSize(audio) / 4); }
+
+void plat_audio_push(const int16_t *samples, int frames) { SDL_QueueAudio(audio, samples, (Uint32)frames * 4); }
+
+bool plat_user_dir(char *out, size_t size)
+{
+    const char *home = SDL_getenv("QUAKEC_HOME");
+    if (!home || !*home) return false;
+    q_strlcpy(out, home, size);
+    return true;
+}
+
+void plat_make_dir(const char *path)
+{
+#ifdef _WIN32
+    _mkdir(path);
+#else
+    mkdir(path, 0755);
+#endif
+}
+
+int main(int argc, char **argv) { return quake_main(argc, argv); }

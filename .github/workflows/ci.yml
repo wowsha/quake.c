@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86_64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: windows-latest, name: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+      - name: Configure
+        run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Smoke test
+        shell: bash
+        run: |
+          exe=$(find build -maxdepth 2 \( -name quake -o -name quake.exe \) -type f | head -1)
+          "$exe" -version
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/quake.c/id1
+          find build -maxdepth 2 \( -name quake -o -name quake.exe \) -type f -exec cp {} dist/quake.c/ \;
+          cp README.md LICENSE dist/quake.c/
+          echo "Put pak0.pak (and pak1.pak if you own the full game) in this folder." > dist/quake.c/id1/PUT_PAK_FILES_HERE.txt
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a ../quake.c-${{ matrix.name }}.zip quake.c
+          else
+            tar czf ../quake.c-${{ matrix.name }}.tar.gz quake.c
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quake.c-${{ matrix.name }}
+          path: |
+            quake.c-*.zip
+            quake.c-*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --generate-notes

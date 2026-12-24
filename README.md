@@ -1,0 +1,39 @@
+# quake.c
+
+A Quake-compatible engine written from scratch in portable C99. MIT licence.
+
+- Software renderer (multithreaded) and OpenGL 2.1 renderer
+- Linux, macOS and Windows through SDL2; [porting guide](docs/PORTING.md) for anything else
+- Plays the shareware and registered game data (the remaster is not supported)
+- Modern or classic status display
+- Single player only: no network play
+
+No game data is included.
+
+## Play
+
+1. Get a build from the Actions tab (artifacts) or the Releases page.
+2. Put `pak0.pak` (and `pak1.pak` for the full game) in the `id1` folder beside the program.
+3. Run `quake`.
+
+WASD moves, Space jumps, Ctrl or left click fires, **Shift walks** (you run by default),
+`~` opens the console. Everything can be rebound in Options.
+
+| Option | Meaning |
+| --- | --- |
+| `-gl` / `-soft` | choose the renderer (also in Options) |
+| `-width N -height N`, `-fullscreen`, `-window` | video mode |
+| `-basedir DIR` | the folder that holds `id1` |
+| `-game DIR`, `-hipnotic`, `-rogue` | add a mod or mission pack directory |
+| `+map e1m1` | run any console command at start |
+
+`timedemo demo1` in the console measures frame rate.
+
+## Build
+
+    cmake -B build -DQUAKEC_FETCH_SDL=ON    # or without it, to use the system's SDL2
+    cmake --build build --config Release
+
+On Linux and macOS `make` also works if SDL2 is installed.
+
+Pushing a tag such as `v0.1.0` makes GitHub Actions publish a release.

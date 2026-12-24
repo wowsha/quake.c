@@ -1,0 +1,32 @@
+# make            the game (needs SDL2)
+# make headless   the windowless build used by the tests
+# make SAN=1 ...  with address and undefined-behaviour sanitisers
+CC ?= cc
+CFLAGS ?= -O3
+WARN = -std=c99 -Wall -Wextra -Wno-unused-parameter
+SDL_CONFIG ?= sdl2-config
+BUILD = build
+ifdef SAN
+CFLAGS = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+LDFLAGS += -fsanitize=address,undefined
+BUILD = build-san
+endif
+
+SRC = $(wildcard src/*.c)
+HDR = $(wildcard src/*.h)
+
+all: $(BUILD)/quake
+headless: $(BUILD)/quake-headless
+
+$(BUILD)/quake: $(SRC) $(HDR) platform/sdl.c
+	@mkdir -p $(BUILD)
+	$(CC) $(WARN) $(CFLAGS) -Isrc $$($(SDL_CONFIG) --cflags) -o $@ $(SRC) platform/sdl.c $(LDFLAGS) $$($(SDL_CONFIG) --libs) -lm
+
+$(BUILD)/quake-headless: $(SRC) $(HDR) platform/headless.c
+	@mkdir -p $(BUILD)
+	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) platform/headless.c $(LDFLAGS) -lm
+
+clean:
+	rm -rf build build-san
+
+.PHONY: all headless clean
