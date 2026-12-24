@@ -32,6 +32,9 @@ static const option_t options[] = {
     { "Crosshair", "crosshair", O_TOGGLE, 0, 1, 1, NULL },
     { "Renderer", "vid_renderer", O_CHOICE, 0, 0, 0, NULL },
     { "Full screen", "vid_fullscreen", O_TOGGLE, 0, 1, 1, NULL },
+    { "Max frame rate", "fps_max", O_CHOICE, 0, 0, 0, NULL },
+    { "Vertical sync", "vid_vsync", O_TOGGLE, 0, 1, 1, NULL },
+    { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL },
     { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
     { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
 };
@@ -110,6 +113,8 @@ static int item_count(void)
     }
 }
 
+static const int frame_rates[] = { 60, 72, 120, 144, 165, 250, 500, 0 };
+
 static void adjust(const option_t *o, int dir)
 {
     float v;
@@ -129,6 +134,13 @@ static void adjust(const option_t *o, int dir)
     }
     if (!strcmp(o->cvar, "showfps")) {
         cvar_setf(o->cvar, (float)(((int)cvar_value(o->cvar) + dir + 5) % 5));
+        return;
+    }
+    if (!strcmp(o->cvar, "fps_max")) {
+        int i, n = COUNTOF(frame_rates), at = 5;
+        for (i = 0; i < n; i++)
+            if (frame_rates[i] == (int)cvar_value("fps_max")) at = i;
+        cvar_setf(o->cvar, (float)frame_rates[(at + dir + n) % n]);
         return;
     }
     v = cvar_value(o->cvar);
@@ -300,7 +312,7 @@ static void layout(int *top, int *height)
     case M_SINGLE: *top = y + 32; *height = 20; break;
     case M_LOAD:
     case M_SAVE: *top = y + 32; break;
-    case M_OPTIONS: *top = y + 32; break;
+    case M_OPTIONS: *top = y + 16; break;
     case M_KEYS: *top = y + 48; break;
     default: *top = y;
     }
@@ -386,7 +398,11 @@ static void draw_option(int x, int y, const option_t *o)
         q_strlcpy(value, cvar_value(o->cvar) ? "modern" : "classic", sizeof(value));
     else if (!strcmp(o->cvar, "vid_renderer"))
         q_strlcpy(value, strcmp(cvar_string("vid_renderer"), "gl") ? "software" : "OpenGL", sizeof(value));
-    else if (!strcmp(o->cvar, "showfps")) {
+    else if (!strcmp(o->cvar, "fps_max")) {
+        int v = (int)cvar_value("fps_max");
+        if (v) snprintf(value, sizeof(value), "%d", v);
+        else q_strlcpy(value, "no limit", sizeof(value));
+    } else if (!strcmp(o->cvar, "showfps")) {
         static const char *where[5] = { "off", "top left", "top right", "bottom left", "bottom right" };
         q_strlcpy(value, where[clampi((int)cvar_value("showfps"), 0, 4)], sizeof(value));
     } else if (!strcmp(o->cvar, "r_pixelsize")) {
@@ -419,8 +435,7 @@ void menu_draw(void)
         break;
     case M_MULTI: message(y, "Network play is not", "part of this engine.", "Single player only."); break;
     case M_OPTIONS:
-        ui_draw_pic(x + 16, y + 4, "gfx/qplaque.lmp");
-        title(y, "gfx/p_option.lmp");
+        ui_draw_string((ui.width - 56) / 2, y + 4, "OPTIONS");
         for (i = 0; i < COUNTOF(options); i++) draw_option(x, top + i * 8, &options[i]);
         arrow(x + 208, top + cursor[page] * 8);
         break;

@@ -188,11 +188,25 @@ void r_alias_light(const entity_t *e, const float axis[3][3], const rview_t *v, 
     r_to_local(axis, world_dir, dir);
 }
 
-int r_alias_pose(const entity_t *e, double time)
+float r_alias_blend(entity_t *e, double time, int *from, int *to)
 {
     const alias_t *a = e->model->alias;
     int frame = e->frame >= 0 && e->frame < a->num_frames ? e->frame : 0;
-    return group_item(&a->frames[frame], (float)time + e->phase);
+    int pose = group_item(&a->frames[frame], (float)time + e->phase);
+    float blend;
+    if (e->pose_model != e->model || time < e->pose_start || !cvar_value("r_smooth")) {
+        e->pose_model = e->model;
+        e->pose_from = e->pose_to = pose;
+        e->pose_start = (float)time;
+    } else if (pose != e->pose_to) {
+        e->pose_from = e->pose_to;
+        e->pose_to = pose;
+        e->pose_start = (float)time;
+    }
+    blend = clampf((float)(time - e->pose_start) / 0.1f, 0, 1);
+    *from = e->pose_from;
+    *to = e->pose_to;
+    return blend;
 }
 
 int r_alias_skin(const entity_t *e, double time)

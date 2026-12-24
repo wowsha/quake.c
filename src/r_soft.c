@@ -406,6 +406,12 @@ static void draw_sky(const surf_t *s, int x, int y, int n)
     }
 }
 
+static void fill_depth(float *QRESTRICT z, float zi, float step, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) z[i] = zi + step * (float)i;
+}
+
 /* One run of a perspective textured surface, affine over short steps. */
 static void draw_span(const surf_t *s, int x, int y, int n, bool ztest)
 {
@@ -426,10 +432,7 @@ static void draw_span(const surf_t *s, int x, int y, int n, bool ztest)
         }
         return;
     }
-    if (!ztest) {
-        int i;
-        for (i = 0; i < n; i++) z[i] = zi + s->zi[0] * (float)i;
-    }
+    if (!ztest) fill_depth(z, zi, s->zi[0], n);
     umax = (float)s->w * 65536 - 1;
     tmax = (float)s->h * 65536 - 1;
     if (s->type == S_LIQUID) {
@@ -787,22 +790,26 @@ static void affine(float *g, float (*p)[2], float a, float b, float c, float inv
     g[2] = a - g[0] * p[0][0] - g[1] * p[0][1];
 }
 
-static void alias_entity(const entity_t *e, bool gun)
+static void alias_entity(entity_t *e, bool gun)
 {
     static float (*verts)[4];       /* camera position and light */
     static int verts_cap;
     const alias_t *a = e->model->alias;
-    const uint8_t *pose, *skin;
-    const float *normals;
+    const uint8_t *pose, *old, *skin;
+    const float *normals, *old_normals;
+    float blend;
+    int q;
     float axis[3][3], ambient, direct, dir[3], bias = gun ? 2.0f : 0.0f, near_z = gun ? 0.5f : 4.0f;
     int i, k, p;
 
     if (!gun && !r_sphere_visible(&rv, e->origin, e->model->radius)) return;
     r_entity_axes(e->angles, true, axis);
     r_alias_light(e, (const float (*)[3])axis, &rv, gun, &ambient, &direct, dir);
-    p = r_alias_pose(e, rtime);
+    blend = r_alias_blend(e, rtime, &q, &p);
     pose = a->poses[p];
     normals = a->normals[p];
+    old = a->poses[q];
+    old_normals = a->normals[q];
     skin = a->skin_pixels[r_alias_skin(e, rtime)];
 
     if (a->num_verts > verts_cap) {
@@ -810,8 +817,14 @@ static void alias_entity(const entity_t *e, bool gun)
         verts = xrealloc(verts, (size_t)verts_cap * sizeof(*verts));
     }
     for (i = 0; i < a->num_verts; i++) {
-        float local[3], world[3], facing = -dot3(normals + i * 3, dir);
-        for (k = 0; k < 3; k++) local[k] = (float)pose[i * 4 + k] * a->scale[k] + a->offset[k];
+        float local[3], world[3], facing, normal[3], delta[3], f = blend;
+        for (k = 0; k < 3; k++) delta[k] = (float)(pose[i * 4 + k] - old[i * 4 + k]) * a->scale[k];
+        if (gun && dot3(delta, delta) > R_SNAP_DISTANCE * R_SNAP_DISTANCE) f = 1;
+        for (k = 0; k < 3; k++) {
+            local[k] = (float)pose[i * 4 + k] * a->scale[k] + a->offset[k] - (1 - f) * delta[k];
+            normal[k] = old_normals[i * 3 + k] + f * (normals[i * 3 + k] - old_normals[i * 3 + k]);
+        }
+        facing = -dot3(normal, dir);
         r_to_world((const float (*)[3])axis, e->origin, local, world);
         to_camera(world, verts[i]);
         verts[i][3] = clampf(ambient + direct * (facing > 0 ? facing : 0), 0, 255);
@@ -1069,7 +1082,7 @@ static void soft_render_view(const refdef_t *rd)
 
     n = r_entity_list(list, COUNTOF(list));
     for (i = 0; i < n; i++) {
-        const entity_t *e = list[i];
+        entity_t *e = list[i];
         if (e->model->type == MOD_BRUSH) brush_entity(e);
         else if (e->model->type == MOD_ALIAS) alias_entity(e, false);
         else sprite_entity(e);
@@ -1166,11 +1179,16 @@ static void soft_begin_frame(int width, int height, const uint32_t *palette)
     memset(rgba, 0, n * sizeof(uint32_t));
 }
 
+static void convert(uint32_t *QRESTRICT out, const uint8_t *QRESTRICT in, const uint32_t *QRESTRICT pal, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) out[i] = pal[in[i]];
+}
+
 static void convert_band(int index, int count, void *ctx)
 {
-    const uint32_t *pal = frame_palette;
-    size_t i = (size_t)fb_w * (size_t)(fb_h * index / count), end = (size_t)fb_w * (size_t)(fb_h * (index + 1) / count);
-    for (; i < end; i++) rgba[i] = pal[fb[i]];
+    size_t from = (size_t)fb_w * (size_t)(fb_h * index / count), to = (size_t)fb_w * (size_t)(fb_h * (index + 1) / count);
+    convert(rgba + from, fb + from, frame_palette, to - from);
 }
 
 static void soft_end_frame(void)

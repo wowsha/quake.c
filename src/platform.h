@@ -45,6 +45,8 @@ void plat_error_box(const char *text);      /* may simply do nothing */
  * (or compatible) context. Returns false if that cannot be had. */
 bool plat_set_video(int width, int height, bool fullscreen, bool gl);
 void plat_get_size(int *width, int *height);        /* framebuffer pixels */
+/* Wait for the display's refresh when showing a frame. Applies to the current window. */
+void plat_set_vsync(bool on);
 /* Software path: show a 0xAARRGGBB image of the framebuffer's size. */
 void plat_present(const uint32_t *pixels, int width, int height);
 /* OpenGL path. */

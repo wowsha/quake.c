@@ -30,6 +30,13 @@
 #define NORETURN
 #endif
 
+/* promises the compiler two pointers never overlap, so inner loops can be tightened */
+#if defined(__GNUC__) || defined(_MSC_VER)
+#define QRESTRICT __restrict
+#else
+#define QRESTRICT
+#endif
+
 #define COUNTOF(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define QPI 3.14159265358979323846
 

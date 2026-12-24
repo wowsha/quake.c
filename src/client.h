@@ -24,6 +24,12 @@ typedef struct {
     float updated;      /* server time of the last update naming this entity */
     bool snap;          /* jump to the new position rather than blending */
     float phase;        /* keeps identical animated models out of step */
+    /* smoothing between the ten-a-second steps of animation and monster movement */
+    const model_t *pose_model;
+    int pose_from, pose_to;
+    float pose_start;
+    bool stepping;
+    float step_from[3], step_to[3], turn_from[3], step_start;
     int num_leafs, leafs[16];   /* static decoration only */
 } entity_t;
 

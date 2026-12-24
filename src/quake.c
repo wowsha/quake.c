@@ -35,6 +35,7 @@ static int demo_count, demo_next = -1;
 /* what the window currently is */
 static char video_renderer[16];
 static int video_width, video_height;
+static int vsync_applied = -1;
 static bool video_fullscreen, video_ready, audio_open, captured, focused = true;
 
 static char screenshot_name[1024];
@@ -593,6 +594,7 @@ static bool video_open(const renderer_t *r, int w, int h, bool fullscreen)
     }
     host.render = r;
     video_ready = true;
+    vsync_applied = -1;
     r->new_map();
     return true;
 }
@@ -734,6 +736,10 @@ static void host_frame(float dt)
     bool want_capture;
     host.frametime = dt;
     check_video();
+    if ((int)cvar_value("vid_vsync") != vsync_applied) {
+        vsync_applied = (int)cvar_value("vid_vsync");
+        plat_set_vsync(vsync_applied != 0);
+    }
     plat_get_size(&host.width, &host.height);
 
     if (pending && pending_frames > 0) load_level();
@@ -846,7 +852,9 @@ static void host_init(void)
     seed_random((uint32_t)(plat_time() * 1000));
     cmd_init();
     cvar_get("developer", "0", false);
-    cvar_get("host_maxfps", "72", true);
+    cvar_get("fps_max", "250", true);
+    cvar_get("vid_vsync", "0", true);
+    cvar_get("r_smooth", "1", true);
     cvar_get("vid_renderer", "software", true);
     cvar_get("vid_width", "1280", true);
     cvar_get("vid_height", "720", true);
@@ -921,7 +929,8 @@ int quake_main(int argc, char **argv)
     last = plat_time();
     while (!host.quit) {
         double now = plat_time(), dt = now - last;
-        float maxfps = clampf(cvar_value("host_maxfps"), 10, 1000);
+        float maxfps = cvar_value("fps_max");
+        maxfps = maxfps <= 0 ? 1000 : clampf(maxfps, 30, 1000);
         if (!fixed && !demo.timing && dt < 1.0 / maxfps) {
             if (1.0 / maxfps - dt > 0.002) plat_sleep(1);
             continue;

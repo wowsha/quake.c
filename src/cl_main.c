@@ -356,7 +356,11 @@ static void parse_update(msg_t *m, int bits)
         e->new_origin[k] = bits & obit[k] ? msg_read_coord(m) : base->origin[k];
         e->new_angles[k] = bits & abit[k] ? msg_read_angle(m) : base->angles[k];
     }
-    if (snap || (bits & U_NOLERP)) {
+    /* monsters move in jumps; unless told otherwise, glide between them */
+    e->stepping = !snap && (bits & U_NOLERP) && cvar_value("r_smooth") != 0;
+    if (e->stepping && !(e->step_to[0] || e->step_to[1] || e->step_to[2])) copy3(e->step_to, e->origin);
+    if (snap) copy3(e->step_to, e->new_origin);
+    if (snap || ((bits & U_NOLERP) && !e->stepping)) {
         copy3(e->old_origin, e->new_origin);
         copy3(e->old_angles, e->new_angles);
         copy3(e->origin, e->new_origin);
@@ -720,7 +724,23 @@ void cl_relink(bool live, bool demo)
             continue;
         }
         copy3(from, e->origin);
-        if (e->snap) {
+        if (e->stepping) {
+            float g;
+            if (e->new_origin[0] != e->step_to[0] || e->new_origin[1] != e->step_to[1] ||
+                e->new_origin[2] != e->step_to[2] || cl.time < e->step_start) {
+                copy3(e->step_from, e->origin);
+                copy3(e->turn_from, e->angles);
+                copy3(e->step_to, e->new_origin);
+                e->step_start = (float)cl.time;
+            }
+            g = clampf((float)(cl.time - e->step_start) / 0.1f, 0, 1);
+            for (k = 0; k < 3; k++)
+                if (fabsf(e->step_to[k] - e->step_from[k]) > 100) g = 1;
+            for (k = 0; k < 3; k++) {
+                e->origin[k] = e->step_from[k] + g * (e->step_to[k] - e->step_from[k]);
+                e->angles[k] = e->turn_from[k] + g * short_turn(e->new_angles[k] - e->turn_from[k]);
+            }
+        } else if (e->snap) {
             copy3(e->origin, e->new_origin);
             copy3(e->angles, e->new_angles);
         } else {

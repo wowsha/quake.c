@@ -74,7 +74,10 @@ void r_to_world(const float axis[3][3], const float *origin, const float *in, fl
 /* Shading for a vertex-animated model; `dir` comes back in model space. */
 void r_alias_light(const entity_t *e, const float axis[3][3], const rview_t *v, bool gun,
                    float *ambient, float *direct, float *dir);
-int r_alias_pose(const entity_t *e, double time);
+/* The two poses to draw and how far between them, 0 to 1. */
+float r_alias_blend(entity_t *e, double time, int *from, int *to);
+/* A held weapon hides its muzzle flash by moving it far away; such a jump is not blended. */
+#define R_SNAP_DISTANCE 12.0f
 int r_alias_skin(const entity_t *e, double time);
 const sprimage_t *r_sprite_image(const entity_t *e, double time);
 /* The corners of a sprite facing the way its type asks: top-left, top-right, bottom-right, bottom-left. */

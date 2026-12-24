@@ -192,13 +192,16 @@ static const char *special_vs =
     "void main() { v_tex = a_tex; v_pos = a_pos; gl_Position = u_clip * vec4(a_pos, 1.0); }\n";
 
 static const char *alias_vs =
-    "attribute vec3 a_pos; attribute vec2 a_tex; attribute vec3 a_normal;\n"
+    "attribute vec3 a_pos; attribute vec2 a_tex; attribute vec3 a_normal; attribute vec3 a_pos2, a_normal2;\n"
+    "uniform float u_blend, u_snap;\n"
     "uniform mat4 u_clip; uniform vec3 u_scale, u_offset, u_dir; uniform float u_ambient, u_direct;\n"
     "varying vec2 v_tex; varying float v_light;\n"
     "void main() {\n"
     "    v_tex = a_tex;\n"
-    "    v_light = (u_ambient + u_direct * max(0.0, -dot(a_normal, u_dir))) / 255.0;\n"
-    "    gl_Position = u_clip * vec4(a_pos * u_scale + u_offset, 1.0);\n"
+    "    float f = length((a_pos - a_pos2) * u_scale) > u_snap ? 1.0 : u_blend;\n"
+    "    vec3 normal = mix(a_normal2, a_normal, f);\n"
+    "    v_light = (u_ambient + u_direct * max(0.0, -dot(normal, u_dir))) / 255.0;\n"
+    "    gl_Position = u_clip * vec4(mix(a_pos2, a_pos, f) * u_scale + u_offset, 1.0);\n"
     "}\n";
 
 static const char *alias_fs =
@@ -250,7 +253,7 @@ enum { P_WORLD, P_SPECIAL, P_ALIAS, P_SPRITE, P_DRAW, P_WARP, P_COUNT };
 static struct {
     GLuint id;
     GLint clip, styles, lights, nlights, fullbright, eye, time, size, sky, scale, offset, dir,
-        ambient, direct, color, key, mode, grid;
+        ambient, direct, color, key, mode, grid, blend, snap;
 } prog[P_COUNT];
 
 static GLuint compile(GLenum type, const char *source)
@@ -272,7 +275,7 @@ static GLuint compile(GLenum type, const char *source)
 
 static bool build_program(int i, const char *vs, const char *fs)
 {
-    static const char *attribs[] = { "a_pos", "a_tex", "a_light", "a_styles", "a_normal" };
+    static const char *attribs[] = { "a_pos", "a_tex", "a_light", "a_styles", "a_normal", "a_pos2", "a_normal2" };
     GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs), p;
     GLint ok = 0, at;
     int k;
@@ -280,7 +283,7 @@ static bool build_program(int i, const char *vs, const char *fs)
     p = glCreateProgram();
     glAttachShader(p, v);
     glAttachShader(p, f);
-    for (k = 0; k < 5; k++) glBindAttribLocation(p, (GLuint)k, attribs[k]);
+    for (k = 0; k < 7; k++) glBindAttribLocation(p, (GLuint)k, attribs[k]);
     glLinkProgram(p);
     glDeleteShader(v);
     glDeleteShader(f);
@@ -296,7 +299,7 @@ static bool build_program(int i, const char *vs, const char *fs)
     U(clip, "u_clip"); U(styles, "u_styles"); U(lights, "u_lights"); U(nlights, "u_nlights");
     U(fullbright, "u_fullbright"); U(eye, "u_eye"); U(time, "u_time"); U(size, "u_size"); U(sky, "u_sky");
     U(scale, "u_scale"); U(offset, "u_offset"); U(dir, "u_dir"); U(ambient, "u_ambient"); U(direct, "u_direct");
-    U(color, "u_color"); U(key, "u_key"); U(mode, "u_mode"); U(grid, "u_grid");
+    U(color, "u_color"); U(key, "u_key"); U(mode, "u_mode"); U(grid, "u_grid"); U(blend, "u_blend"); U(snap, "u_snap");
 #undef U
     glUseProgram(p);
     {
@@ -389,7 +392,7 @@ static void attribs(int mask)
 {
     static int enabled;
     int i;
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < 7; i++) {
         if ((mask & 1 << i) && !(enabled & 1 << i)) glEnableVertexAttribArray((GLuint)i);
         if (!(mask & 1 << i) && (enabled & 1 << i)) glDisableVertexAttribArray((GLuint)i);
     }
@@ -728,12 +731,14 @@ static galias_t *upload_alias(alias_t *a)
     return g;
 }
 
-static void draw_alias(const entity_t *e, bool gun)
+static void draw_alias(entity_t *e, bool gun)
 {
     alias_t *a = e->model->alias;
     galias_t *g;
     float axis[3][3], ambient, direct, dir[3], matrix[16];
-    size_t base;
+    size_t base, old;
+    float blend;
+    int from, to;
     if (!gun && !r_sphere_visible(&rv, e->origin, e->model->radius)) return;
     g = upload_alias(a);
     r_entity_axes(e->angles, true, axis);
@@ -747,11 +752,17 @@ static void draw_alias(const entity_t *e, bool gun)
     glUniform1f(prog[P_ALIAS].ambient, ambient);
     glUniform1f(prog[P_ALIAS].direct, direct);
     bind(0, g->skins[r_alias_skin(e, rtime)]);
-    attribs(1 | 2 | 16);
-    base = (size_t)r_alias_pose(e, rtime) * (size_t)g->num_verts * sizeof(avert_t);
+    attribs(1 | 2 | 16 | 32 | 64);
+    blend = r_alias_blend(e, rtime, &from, &to);
+    glUniform1f(prog[P_ALIAS].blend, blend);
+    glUniform1f(prog[P_ALIAS].snap, gun ? R_SNAP_DISTANCE : 1e9f);
+    base = (size_t)to * (size_t)g->num_verts * sizeof(avert_t);
+    old = (size_t)from * (size_t)g->num_verts * sizeof(avert_t);
     glBindBuffer(GL_ARRAY_BUFFER, g->poses);
     glVertexAttribPointer(0, 3, GL_FLOAT, 0, sizeof(avert_t), (const void *)(base + offsetof(avert_t, pos)));
     glVertexAttribPointer(4, 3, GL_FLOAT, 0, sizeof(avert_t), (const void *)(base + offsetof(avert_t, normal)));
+    glVertexAttribPointer(5, 3, GL_FLOAT, 0, sizeof(avert_t), (const void *)(old + offsetof(avert_t, pos)));
+    glVertexAttribPointer(6, 3, GL_FLOAT, 0, sizeof(avert_t), (const void *)(old + offsetof(avert_t, normal)));
     glBindBuffer(GL_ARRAY_BUFFER, g->texels);
     glVertexAttribPointer(1, 2, GL_FLOAT, 0, 0, NULL);
     glDrawArrays(GL_TRIANGLES, 0, g->num_verts);

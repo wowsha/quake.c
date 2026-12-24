@@ -163,7 +163,6 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
             destroy_video();
             return false;
         }
-        SDL_GL_SetSwapInterval(SDL_getenv("QUAKEC_NOVSYNC") ? 0 : 1);
     } else {
         renderer = SDL_CreateRenderer(window, -1, 0);
         if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -175,6 +174,14 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     }
     return true;
+}
+
+void plat_set_vsync(bool on)
+{
+    if (context) SDL_GL_SetSwapInterval(on ? 1 : 0);
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    else if (renderer) SDL_RenderSetVSync(renderer, on ? 1 : 0);
+#endif
 }
 
 void plat_get_size(int *width, int *height)
