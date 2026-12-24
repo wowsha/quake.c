@@ -34,6 +34,7 @@ void input_init(void);
 void input_key(int key, bool down);
 void input_mouse(float dx, float dy);
 void input_command(usercmd_t *cmd, float dt);
+bool input_held(int key);
 void input_clear(void);             /* let go of everything held */
 bool input_showscores(void);
 void input_default_binds(void);

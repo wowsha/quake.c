@@ -4,6 +4,7 @@
 enum { M_NONE, M_MAIN, M_SINGLE, M_LOAD, M_SAVE, M_MULTI, M_OPTIONS, M_KEYS, M_VIDEO, M_HELP, M_QUIT, M_CONFIRM };
 
 static int page, cursor[16], help_page, grabbing;
+static int mouse_at, mouse_row = -1, dragging = -1;
 static char slot_titles[SAVE_SLOTS][48];
 
 typedef struct {
@@ -31,6 +32,7 @@ static const option_t options[] = {
     { "Crosshair", "crosshair", O_TOGGLE, 0, 1, 1, NULL },
     { "Renderer", "vid_renderer", O_CHOICE, 0, 0, 0, NULL },
     { "Full screen", "vid_fullscreen", O_TOGGLE, 0, 1, 1, NULL },
+    { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
     { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
 };
 
@@ -125,6 +127,10 @@ static void adjust(const option_t *o, int dir)
         cvar_setf(o->cvar, cvar_value(o->cvar) ? 0 : 1);
         return;
     }
+    if (!strcmp(o->cvar, "showfps")) {
+        cvar_setf(o->cvar, (float)(((int)cvar_value(o->cvar) + dir + 5) % 5));
+        return;
+    }
     v = cvar_value(o->cvar);
     if (o->kind == O_TOGGLE) v = !v;
     else {
@@ -132,6 +138,18 @@ static void adjust(const option_t *o, int dir)
         v = clampf(v + (float)dir * o->step, lo, hi);
     }
     cvar_setf(o->cvar, v);
+}
+
+static bool is_bar(const option_t *o) { return o->kind == O_SLIDER && strcmp(o->cvar, "r_pixelsize"); }
+
+/* sets a slider to where the mouse is along its bar */
+static void slide_to(const option_t *o, int x)
+{
+    float f = clampf((float)(x - ((ui.width - 320) / 2 + 224)) / 72, 0, 1);
+    float v = o->min + floorf(f * (o->max - o->min) / o->step + 0.5f) * o->step;
+    if (fabsf(v - cvar_value(o->cvar)) < 0.001f) return;
+    cvar_setf(o->cvar, v);
+    sound("misc/menu3.wav");
 }
 
 static void select_item(void)
@@ -183,6 +201,20 @@ static void select_item(void)
         break;
     }
     }
+}
+
+static void click_item(void)
+{
+    int at = cursor[page];
+    if (mouse_row != at) return;        /* not on a row */
+    if (page == M_OPTIONS && is_bar(&options[at])) {
+        if (mouse_at >= (ui.width - 320) / 2 + 208) {
+            dragging = at;
+            slide_to(&options[at], mouse_at);
+        }
+        return;
+    }
+    select_item();
 }
 
 static void back(void)
@@ -245,8 +277,8 @@ void menu_key(int key)
     case K_RIGHTARROW:
         if (page == M_OPTIONS) adjust(&options[cursor[page]], 1);
         break;
-    case K_ENTER:
-    case K_MOUSE1: select_item(); break;
+    case K_ENTER: select_item(); break;
+    case K_MOUSE1: click_item(); break;
     case K_BACKSPACE:
     case K_DEL:
         if (page == M_KEYS) {
@@ -277,11 +309,12 @@ static void layout(int *top, int *height)
 void menu_mouse(int x, int y, bool click)
 {
     int top, height, row;
-    if (grabbing) return;
+    mouse_at = x;
+    if (grabbing || dragging >= 0) return;
     layout(&top, &height);
     row = y >= top ? (y - top) / height : -1;
-    if (row >= 0 && row < item_count()) cursor[page] = row;
-    else if (item_count()) return;
+    mouse_row = row >= 0 && row < item_count() ? row : -1;
+    if (mouse_row >= 0) cursor[page] = mouse_row;
 }
 
 /* ---- drawing -------------------------------------------------------------- */
@@ -353,7 +386,10 @@ static void draw_option(int x, int y, const option_t *o)
         q_strlcpy(value, cvar_value(o->cvar) ? "modern" : "classic", sizeof(value));
     else if (!strcmp(o->cvar, "vid_renderer"))
         q_strlcpy(value, strcmp(cvar_string("vid_renderer"), "gl") ? "software" : "OpenGL", sizeof(value));
-    else if (!strcmp(o->cvar, "r_pixelsize")) {
+    else if (!strcmp(o->cvar, "showfps")) {
+        static const char *where[5] = { "off", "top left", "top right", "bottom left", "bottom right" };
+        q_strlcpy(value, where[clampi((int)cvar_value("showfps"), 0, 4)], sizeof(value));
+    } else if (!strcmp(o->cvar, "r_pixelsize")) {
         int v = (int)cvar_value("r_pixelsize");
         if (v) snprintf(value, sizeof(value), "%d", v);
         else q_strlcpy(value, "auto", sizeof(value));
@@ -366,6 +402,10 @@ void menu_draw(void)
     int x = (ui.width - 320) / 2, y = (ui.height - 200) / 2, i, top, height;
     char name[64];
     if (y < 0) y = 0;
+    if (dragging >= 0) {
+        if (page == M_OPTIONS && input_held(K_MOUSE1)) slide_to(&options[dragging], mouse_at);
+        else dragging = -1;
+    }
     host.render->dim(host.height);
     layout(&top, &height);
     switch (page) {

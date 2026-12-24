@@ -12,12 +12,13 @@ No game data is included.
 
 ## Play
 
-1. Get a build from the Actions tab (artifacts) or the Releases page.
+1. Get a build from the Actions tab (artifacts) or the Releases page. macOS builds are made
+   only for releases or when the "macOS" workflow is run by hand.
 2. Put `pak0.pak` (and `pak1.pak` for the full game) in the `id1` folder beside the program.
 3. Run `quake`.
 
 WASD moves, Space jumps, Ctrl or left click fires, **Shift walks** (you run by default),
-`~` opens the console. Everything can be rebound in Options.
+`~` opens the console. Options also has the HUD style and an FPS counter. Everything can be rebound in Options.
 
 | Option | Meaning |
 | --- | --- |

@@ -1,6 +1,7 @@
 /* The host: start-up, the frame loop, levels, demos, saved games and the
  * console commands that tie the server, client and screen together. */
 #include <ctype.h>
+#include <locale.h>
 #include "host.h"
 
 #define AUDIO_RATE 44100
@@ -908,6 +909,7 @@ int quake_main(int argc, char **argv)
         fprintf(stderr, "%s: couldn't start the platform layer\n", ENGINE_NAME);
         return 1;
     }
+    setlocale(LC_NUMERIC, "C");
     in_frame = false;
     host_init();
 

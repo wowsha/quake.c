@@ -226,7 +226,8 @@ void snd_listener(const float *origin, const float *right, const uint8_t *levels
     if (!out_rate) return;
     view_entity = entity;
     copy3(ear, origin);
-    copy3(ear_right, right);
+    if (right) copy3(ear_right, right);     /* none while no level is loaded */
+    else set3(ear_right, 0, 0, 0);
     for (i = 0; i < CHANNELS; i++)
         if (voices[i].sample && voices[i].ent != view_entity)
             gains(voices[i].origin, voices[i].volume, voices[i].falloff, &voices[i].left, &voices[i].right);

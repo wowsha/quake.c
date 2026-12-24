@@ -195,7 +195,8 @@ void con_draw(int visible)
 
 void con_draw_notify(void)
 {
-    int shown[NOTIFY_LINES], n = 0, i, y = 0;
+    int shown[NOTIFY_LINES], n = 0, i;
+    int y = (int)cvar_value("showfps") == 1 ? 12 : 0;       /* below the frame counter */
     for (i = 0; i < total && n < NOTIFY_LINES && i < 16; i++) {
         int at = (current - i + CON_LINES) % CON_LINES;
         if (!lines[at][0]) continue;

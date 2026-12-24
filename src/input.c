@@ -235,6 +235,8 @@ void input_key(int key, bool down)
     }
 }
 
+bool input_held(int key) { return key > 0 && key < K_COUNT && keydown[key]; }
+
 void input_clear(void)
 {
     int k;

@@ -496,8 +496,10 @@ void ui_draw_frame(void)
     if (host.dest == DEST_MENU) menu_draw();
     if (host.loading) centered_pic("gfx/loading.lmp");
     if (cvar_value("showfps")) {
+        int corner = (int)cvar_value("showfps");    /* 1 2 top, 3 4 bottom */
         char text[32];
-        snprintf(text, sizeof(text), "%3.0f fps", (double)host.fps);
-        ui_draw_string(ui.width - (int)strlen(text) * 8 - 8, 8, text);
+        snprintf(text, sizeof(text), "%.0f fps", (double)host.fps);
+        ui_draw_string(corner == 2 || corner == 4 ? ui.width - (int)strlen(text) * 8 - 8 : 8,
+                       corner >= 3 ? ui.height - 80 : 2, text);
     }
 }
