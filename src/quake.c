@@ -14,7 +14,7 @@ static int argc_saved;
 static char **argv_saved;
 
 static uint8_t *palette_data, *colormap_data;
-static uint32_t palette[256];
+static uint32_t shades[R_SHADE_ROWS * 256];
 
 /* a level change waits one frame so that the loading sign can be seen */
 enum { LOAD_NONE, LOAD_NEW, LOAD_CHANGE, LOAD_RESTART, LOAD_SAVED };
@@ -750,8 +750,8 @@ static void host_frame(float dt)
     update_scene(dt);
 
     if (host.width >= 8 && host.height >= 8) {
-        view_palette(palette_data, palette);
-        host.render->begin_frame(host.width, host.height, palette);
+        view_palette(palette_data, colormap_data, shades);
+        host.render->begin_frame(host.width, host.height, shades);
         ui_draw_frame();
         host.render->end_frame();
         if (screenshot_wanted) save_screenshot();
@@ -855,6 +855,7 @@ static void host_init(void)
     cvar_get("fps_max", "250", true);
     cvar_get("vid_vsync", "0", true);
     cvar_get("r_smooth", "1", true);
+    cvar_get("r_smoothlight", "1", true);
     cvar_get("vid_renderer", "software", true);
     cvar_get("vid_width", "1280", true);
     cvar_get("vid_height", "720", true);
@@ -864,7 +865,6 @@ static void host_init(void)
     palette_data = required("gfx/palette.lmp", 768);
     colormap_data = required("gfx/colormap.lmp", 16384);
     r_basepal = palette_data;
-    r_colormap = colormap_data;
     free(required("progs.dat", 60));
     free(required("maps/start.bsp", 124));
     register_commands();

@@ -108,8 +108,9 @@ void view_hold_pitch(void);
 void view_recentre(float dt, bool walking);
 void view_place(void);
 void view_fade(float dt);
-/* The 256 display colours for this frame as 0xAARRGGBB. True if they changed. */
-bool view_palette(const uint8_t *base, uint32_t *out);
+/* This frame's colour for every (row, index) pair as 0xAARRGGBB, R_SHADE_ROWS * 256
+ * of them, with damage tints and gamma applied. True if they changed. */
+bool view_palette(const uint8_t *base, const uint8_t *colormap, uint32_t *out);
 void view_palette_invalidate(void);
 
 /* services the host provides */

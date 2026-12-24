@@ -18,7 +18,8 @@ enum { S_NORMAL, S_SKY, S_LIQUID, S_SPRITE };
 /* v(x, y) = v[0]*x + v[1]*y + v[2], at pixel centres */
 typedef struct {
     float zi[3], sz[3], tz[3];
-    const uint8_t *tex;
+    const uint8_t *tex;         /* palette indices: sky, liquid, sprite */
+    const uint16_t *lit;        /* a cached surface: shade row and index */
     int w, h, type;
 } surf_t;
 
@@ -45,14 +46,14 @@ typedef struct {
     } while (0)
 
 /* screen */
-static uint8_t *fb;
+static uint16_t *fb;
 static float *zbuf;
 static uint32_t *rgba;
 static int fb_w, fb_h;
-static uint8_t *viewbuf;
+static uint16_t *viewbuf;
 
 /* the 3D target and projection */
-static uint8_t *dst;
+static uint16_t *dst;
 static int dst_stride, rw, rh;
 static float cx, cy, xscale, yscale;
 static rview_t rv;
@@ -74,7 +75,7 @@ static int *free_count, seg_stride, free_pixels;
 /* ---- surface cache -------------------------------------------------------- */
 
 typedef struct {
-    uint8_t *data;
+    uint16_t *data;
     int w, h;
     float styles[4];
     const texture_t *tex;
@@ -193,7 +194,7 @@ static void build_surface(cache_t *c, const bsp_t *b, const face_t *f, const tex
     v0 = ((f->texmins[1] >> mip) % th + th) % th;
     for (y = 0; y < c->h; y++) {
         const uint8_t *row = src + ((v0 + y) % th) * tw;
-        uint8_t *out = c->data + y * c->w;
+        uint16_t *out = c->data + y * c->w;
         int by = y >> shift, fy = y & (size - 1), u = u0;
         const int *top = block + by * lw, *bottom = by + 1 < lh ? top + lw : top;
         for (x = 0; x < c->w; x += size) {
@@ -202,7 +203,7 @@ static void build_surface(cache_t *c, const bsp_t *b, const face_t *f, const tex
             int right = top[bx1] + (((bottom[bx1] - top[bx1]) * fy) >> shift);
             int light = left, step = (right - left) >> shift, n = c->w - x < size ? c->w - x : size;
             for (i = 0; i < n; i++) {
-                out[x + i] = r_colormap[((light >> 2) & 0x3f00) + row[u]];
+                out[x + i] = (uint16_t)(((light >> 2) & 0x3f00) | row[u]);
                 light += step;
                 if (++u == tw) u = 0;
             }
@@ -224,7 +225,7 @@ static const cache_t *surface(const bsp_t *b, cacheset_t *set, int index, const 
     if (!c->data) {
         c->w = w > 0 ? w : 1;
         c->h = h > 0 ? h : 1;
-        c->data = xmalloc((size_t)c->w * (size_t)c->h);
+        c->data = xmalloc((size_t)c->w * (size_t)c->h * sizeof(*c->data));
     }
     c->tex = tex;
     c->dynamic = mask != 0;
@@ -366,7 +367,7 @@ static int warp_table[128];
 
 static void draw_sky(const surf_t *s, int x, int y, int n)
 {
-    uint8_t *out = dst + y * dst_stride + x;
+    uint16_t *out = dst + y * dst_stride + x;
     float *z = zbuf + y * rw + x;
     float px = (float)x + 0.5f, py = (float)y + 0.5f;
     float ax = rv.right[0] / xscale, ay = rv.right[1] / xscale, az = rv.right[2] / xscale;
@@ -396,7 +397,7 @@ static void draw_sky(const surf_t *s, int x, int y, int n)
         for (j = 0; j < run; j++, i++) {
             int p = s->tex[((((t + scroll1) >> 16) & 127) << 8) + (((u + scroll1) >> 16) & 127)];
             if (!p) p = s->tex[((((t + scroll2) >> 16) & 127) << 8) + 128 + (((u + scroll2) >> 16) & 127)];
-            out[i] = (uint8_t)p;
+            out[i] = (uint16_t)(R_UNLIT | p);
             z[i] = 0;
             u += du;
             t += dt;
@@ -415,7 +416,7 @@ static void fill_depth(float *QRESTRICT z, float zi, float step, int n)
 /* One run of a perspective textured surface, affine over short steps. */
 static void draw_span(const surf_t *s, int x, int y, int n, bool ztest)
 {
-    uint8_t *out = dst + y * dst_stride + x;
+    uint16_t *out = dst + y * dst_stride + x;
     float *z = zbuf + y * rw + x;
     float px = (float)x + 0.5f, py = (float)y + 0.5f;
     float zi = eval(s->zi, px, py), sz = eval(s->sz, px, py), tz = eval(s->tz, px, py);
@@ -487,22 +488,28 @@ static void draw_span(const surf_t *s, int x, int y, int n, bool ztest)
                 wt %= s->h;
                 if (ws < 0) ws += s->w;
                 if (wt < 0) wt += s->h;
-                out[i] = s->tex[wt * s->w + ws];
+                out[i] = (uint16_t)(R_UNLIT | s->tex[wt * s->w + ws]);
             }
         } else if (ztest) {
             int uu = u, tt = t;
             float d = zi;
             bool keyed = s->type == S_SPRITE;
             for (i = 0; i < run; i++, uu += du, tt += dt, d += s->zi[0]) {
-                uint8_t p;
+                uint16_t p;
+                int at;
                 if (d <= z[i]) continue;
-                p = s->tex[(tt >> 16) * s->w + (uu >> 16)];
-                if (keyed && p == 255) continue;
+                at = (tt >> 16) * s->w + (uu >> 16);
+                if (keyed) {
+                    if (s->tex[at] == 255) continue;
+                    p = (uint16_t)(R_UNLIT | s->tex[at]);
+                } else {
+                    p = s->lit[at];
+                }
                 out[i] = p;
                 z[i] = d;
             }
         } else {
-            const uint8_t *tex = s->tex;
+            const uint16_t *tex = s->lit;
             int width = s->w, uu = u, tt = t;
             for (i = 0; i < run; i++, uu += du, tt += dt) out[i] = tex[(tt >> 16) * width + (uu >> 16)];
         }
@@ -598,7 +605,7 @@ static bool setup_surface(surf_t *s, const bsp_t *b, cacheset_t *set, int index,
         while (mip < 3 && scale < limit[mip]) mip++;
         c = surface(b, set, index, tex, mip, lights, num_lights);
         s->type = S_NORMAL;
-        s->tex = c->data;
+        s->lit = c->data;
         s->w = c->w;
         s->h = c->h;
         k = 1.0f / (float)(1 << mip);
@@ -636,10 +643,10 @@ static void world_face(int index, void *ctx)
     GROW(surfs, num_surfs, cap_surfs);
     if (!setup_surface(&surfs[num_surfs], b, world_cache, index, cam, nearest, 0, world_lights, num_world_lights)) {
         /* edge-on: give the pixels a harmless flat surface */
-        static const uint8_t black;
+        static const uint16_t black;
         surf_t *s = &surfs[num_surfs];
         memset(s, 0, sizeof(*s));
-        s->tex = &black;
+        s->lit = &black;
         s->w = s->h = 1;
     }
     num_surfs++;
@@ -917,7 +924,7 @@ static void draw_triangle(const item_t *it, int lo, int hi)
     for (y = y0; y < y1; y++) {
         int x0, x1, i, n, u, t, l, du, dt, dl;
         float px, py, zi, e;
-        uint8_t *out;
+        uint16_t *out;
         float *z;
         if (!row_extent(v, 3, y, &x0, &x1)) continue;
         n = x1 - x0;
@@ -939,7 +946,7 @@ static void draw_triangle(const item_t *it, int lo, int hi)
         for (i = 0; i < n; i++, u += du, t += dt, l += dl, zi += it->zi[0]) {
             if (zi <= z[i]) continue;
             z[i] = zi;
-            out[i] = r_colormap[(((65280 - l) >> 2) & 0x3f00) + it->tex[(t >> 16) * it->tw + (u >> 16)]];
+            out[i] = (uint16_t)((((65280 - l) >> 2) & 0x3f00) | it->tex[(t >> 16) * it->tw + (u >> 16)]);
         }
     }
 }
@@ -956,11 +963,13 @@ static void raster_band(int index, int count, void *ctx)
     for (y = lo; y < hi; y++) {
         const seg_t *segs = free_segs + y * seg_stride;
         for (i = 0; i < free_count[y]; i++) {
-            uint8_t *row = dst + y * dst_stride;
+            uint16_t *row = dst + y * dst_stride;
             int x0 = segs[i].x0, x1 = segs[i].x1, x;
-            uint8_t fill = x0 > 0 ? row[x0 - 1] : x1 < rw ? row[x1] : 0;
-            memset(row + x0, fill, (size_t)(x1 - x0));
-            for (x = x0; x < x1; x++) zbuf[y * rw + x] = 0;
+            uint16_t fill = x0 > 0 ? row[x0 - 1] : x1 < rw ? row[x1] : R_UNLIT;
+            for (x = x0; x < x1; x++) {
+                row[x] = fill;
+                zbuf[y * rw + x] = 0;
+            }
         }
     }
     for (i = 0; i < num_items; i++) {
@@ -984,7 +993,7 @@ static void raster_band(int index, int count, void *ctx)
                 for (x = x0; x < x1; x++)
                     if (it->depth > zbuf[y * rw + x]) {
                         zbuf[y * rw + x] = it->depth;
-                        dst[y * dst_stride + x] = (uint8_t)it->color;
+                        dst[y * dst_stride + x] = (uint16_t)(R_UNLIT | it->color);
                     }
         }
     }
@@ -992,7 +1001,7 @@ static void raster_band(int index, int count, void *ctx)
 
 /* ---- the frame ------------------------------------------------------------ */
 
-static void set_target(int w, int h, uint8_t *color, int stride)
+static void set_target(int w, int h, uint16_t *color, int stride)
 {
     static int cap_w, cap_h;
     int y;
@@ -1033,8 +1042,8 @@ static void resolve(const refdef_t *rd)
     if (!rd->underwater) {
         for (x = 0; x < w; x++) colx[x] = x * rw / w;
         for (y = 0; y < h; y++) {
-            const uint8_t *src = viewbuf + (y * rh / h) * rw;
-            uint8_t *out = fb + (rd->y + y) * fb_w + rd->x;
+            const uint16_t *src = viewbuf + (y * rh / h) * rw;
+            uint16_t *out = fb + (rd->y + y) * fb_w + rd->x;
             for (x = 0; x < w; x++) out[x] = src[colx[x]];
         }
         return;
@@ -1043,7 +1052,7 @@ static void resolve(const refdef_t *rd)
     for (y = 0; y < h; y++) {
         float py = ((float)y + 0.5f) / (float)h * gy, rowsin = 3 * sinf((py + phase) * k);
         float qy = py * gy / (gy + 6) + 3;
-        uint8_t *out = fb + (rd->y + y) * fb_w + rd->x;
+        uint16_t *out = fb + (rd->y + y) * fb_w + rd->x;
         for (x = 0; x < w; x++) {
             float px = ((float)x + 0.5f) / (float)w * gx;
             int sx = (int)((px * gx / (gx + 6) + 3 + rowsin) / gx * (float)rw);
@@ -1109,11 +1118,11 @@ static void soft_blit(pic_t *p, int sx, int sy, int sw, int sh, int dx, int dy, 
     stepy = (sh << 16) / dh;
     for (y = y0; y < y1; y++) {
         const uint8_t *src = p->pixels + (sy + ((y * stepy) >> 16)) * p->width + sx;
-        uint8_t *out = fb + (dy + y) * fb_w + dx;
+        uint16_t *out = fb + (dy + y) * fb_w + dx;
         int u = x0 * stepx;
         for (x = x0; x < x1; x++, u += stepx) {
             int c = src[u >> 16];
-            if (c != key) out[x] = (uint8_t)c;
+            if (c != key) out[x] = (uint16_t)(R_UNLIT | c);
         }
     }
 }
@@ -1125,7 +1134,10 @@ static void soft_fill(int x, int y, int w, int h, int color)
     if (y < 0) { h += y; y = 0; }
     if (x + w > fb_w) w = fb_w - x;
     if (y + h > fb_h) h = fb_h - y;
-    for (row = 0; row < h && w > 0; row++) memset(fb + (y + row) * fb_w + x, color, (size_t)w);
+    for (row = 0; row < h; row++) {
+        int i;
+        for (i = 0; i < w; i++) fb[(y + row) * fb_w + x + i] = (uint16_t)(R_UNLIT | color);
+    }
 }
 
 static void soft_dim(int height)
@@ -1134,7 +1146,7 @@ static void soft_dim(int height)
     if (height > fb_h) height = fb_h;
     for (y = 0; y < height; y++)
         for (x = 0; x < fb_w; x++)
-            if ((x & 3) != ((y & 1) << 1)) fb[y * fb_w + x] = 0;
+            if ((x & 3) != ((y & 1) << 1)) fb[y * fb_w + x] = R_UNLIT;
 }
 
 static bool soft_init(void)
@@ -1171,15 +1183,15 @@ static void soft_begin_frame(int width, int height, const uint32_t *palette)
     fb_w = width;
     fb_h = height;
     n = (size_t)width * (size_t)height;
-    fb = xrealloc(fb, n);
-    viewbuf = xrealloc(viewbuf, n);
+    fb = xrealloc(fb, n * sizeof(*fb));
+    viewbuf = xrealloc(viewbuf, n * sizeof(*viewbuf));
     zbuf = xrealloc(zbuf, n * sizeof(float));
     rgba = xrealloc(rgba, n * sizeof(uint32_t));
-    memset(fb, 0, n);
+    memset(fb, 0, n * sizeof(*fb));
     memset(rgba, 0, n * sizeof(uint32_t));
 }
 
-static void convert(uint32_t *QRESTRICT out, const uint8_t *QRESTRICT in, const uint32_t *QRESTRICT pal, size_t n)
+static void convert(uint32_t *QRESTRICT out, const uint16_t *QRESTRICT in, const uint32_t *QRESTRICT pal, size_t n)
 {
     size_t i;
     for (i = 0; i < n; i++) out[i] = pal[in[i]];

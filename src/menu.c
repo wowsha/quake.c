@@ -34,6 +34,7 @@ static const option_t options[] = {
     { "Full screen", "vid_fullscreen", O_TOGGLE, 0, 1, 1, NULL },
     { "Max frame rate", "fps_max", O_CHOICE, 0, 0, 0, NULL },
     { "Vertical sync", "vid_vsync", O_TOGGLE, 0, 1, 1, NULL },
+    { "Lighting", "r_smoothlight", O_CHOICE, 0, 0, 0, NULL },
     { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL },
     { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
     { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
@@ -128,7 +129,7 @@ static void adjust(const option_t *o, int dir)
         cvar_set("vid_renderer", strcmp(cvar_string("vid_renderer"), "gl") ? "gl" : "software");
         return;
     }
-    if (!strcmp(o->cvar, "scr_hudstyle")) {
+    if (!strcmp(o->cvar, "scr_hudstyle") || !strcmp(o->cvar, "r_smoothlight")) {
         cvar_setf(o->cvar, cvar_value(o->cvar) ? 0 : 1);
         return;
     }
@@ -312,7 +313,7 @@ static void layout(int *top, int *height)
     case M_SINGLE: *top = y + 32; *height = 20; break;
     case M_LOAD:
     case M_SAVE: *top = y + 32; break;
-    case M_OPTIONS: *top = y + 16; break;
+    case M_OPTIONS: *top = y + 10; break;
     case M_KEYS: *top = y + 48; break;
     default: *top = y;
     }
@@ -396,6 +397,8 @@ static void draw_option(int x, int y, const option_t *o)
     if (!strcmp(o->cvar, "m_pitch")) q_strlcpy(value, cvar_value("m_pitch") < 0 ? "on" : "off", sizeof(value));
     else if (!strcmp(o->cvar, "scr_hudstyle"))
         q_strlcpy(value, cvar_value(o->cvar) ? "modern" : "classic", sizeof(value));
+    else if (!strcmp(o->cvar, "r_smoothlight"))
+        q_strlcpy(value, cvar_value(o->cvar) ? "smooth" : "classic", sizeof(value));
     else if (!strcmp(o->cvar, "vid_renderer"))
         q_strlcpy(value, strcmp(cvar_string("vid_renderer"), "gl") ? "software" : "OpenGL", sizeof(value));
     else if (!strcmp(o->cvar, "fps_max")) {
@@ -435,7 +438,7 @@ void menu_draw(void)
         break;
     case M_MULTI: message(y, "Network play is not", "part of this engine.", "Single player only."); break;
     case M_OPTIONS:
-        ui_draw_string((ui.width - 56) / 2, y + 4, "OPTIONS");
+        ui_draw_string((ui.width - 56) / 2, y, "OPTIONS");
         for (i = 0; i < COUNTOF(options); i++) draw_option(x, top + i * 8, &options[i]);
         arrow(x + 208, top + cursor[page] * 8);
         break;

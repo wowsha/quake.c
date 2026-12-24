@@ -29,8 +29,8 @@ typedef struct {
     bool (*init)(void);
     void (*shutdown)(void);
     void (*new_map)(void);
-    /* The palette is 256 colours as 0xAARRGGBB and must outlive the frame. */
-    void (*begin_frame)(int width, int height, const uint32_t *palette);
+    /* `shades` is the table from view_palette() and must outlive the frame. */
+    void (*begin_frame)(int width, int height, const uint32_t *shades);
     void (*render_view)(const refdef_t *rd);
     /* Copies part of a picture to the screen, scaled. `key` is the palette
      * index treated as transparent, or -1 for none. */
@@ -47,9 +47,8 @@ typedef struct {
 extern const renderer_t soft_renderer;
 extern const renderer_t gl_renderer;
 
-/* the game's 768-byte palette and 64x256 shading table */
+/* the game's 768-byte palette */
 extern const uint8_t *r_basepal;
-extern const uint8_t *r_colormap;
 
 /* ---- shared by the renderers (render.c) ----------------------------------- */
 

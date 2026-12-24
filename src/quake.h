@@ -37,6 +37,12 @@
 #define QRESTRICT
 #endif
 
+/* Lit pixels are stored as `row << 8 | palette index`. Rows 0..63 run from twice
+ * the texture's brightness down to black; the last row is for unlit pixels. */
+#define R_UNLIT_ROW 64
+#define R_SHADE_ROWS 65
+#define R_UNLIT (R_UNLIT_ROW << 8)
+
 #define COUNTOF(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define QPI 3.14159265358979323846
 

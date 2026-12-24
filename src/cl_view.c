@@ -199,11 +199,14 @@ static void add_tint(tint_t *list, int *n, int r, int g, int b, float strength)
     t->strength = strength;
 }
 
-bool view_palette(const uint8_t *base, uint32_t *out)
+bool view_palette(const uint8_t *base, const uint8_t *colormap, uint32_t *out)
 {
     tint_t tints[4];
     int n = 0, i, k, t;
     char key[128];
+    uint8_t curve[3][256];
+    bool smooth = cvar_value("r_smoothlight") != 0;
+    int row;
     float gamma = cvar_value("gamma");
     if (gamma < 0.3f) gamma = 0.3f;
 
@@ -219,7 +222,7 @@ bool view_palette(const uint8_t *base, uint32_t *out)
         else if (cl.items & IT_INVISIBILITY) add_tint(tints, &n, 100, 100, 100, 100);
         else if (cl.items & IT_INVULNERABILITY) add_tint(tints, &n, 255, 255, 0, 30);
     }
-    snprintf(key, sizeof(key), "%.3f", gamma);
+    snprintf(key, sizeof(key), "%d %.3f", smooth, gamma);
     for (i = 0; i < n; i++) {
         size_t len = strlen(key);
         snprintf(key + len, sizeof(key) - len, "|%d%d%d:%d", tints[i].color[0], tints[i].color[1], tints[i].color[2],
@@ -228,18 +231,33 @@ bool view_palette(const uint8_t *base, uint32_t *out)
     if (!strcmp(key, palette_key)) return false;
     q_strlcpy(palette_key, key, sizeof(palette_key));
 
-    for (i = 0; i < 256; i++) {
-        uint32_t rgb = 0;
+    /* what tinting and gamma do to each channel */
+    for (i = 0; i < 256; i++)
         for (k = 0; k < 3; k++) {
-            int c = base[i * 3 + k];
+            int c = i;
             for (t = 0; t < n; t++) c += ((int)tints[t].strength * (tints[t].color[k] - c)) >> 8;
             if (gamma != 1) {
                 c = (int)(255 * powf((c + 0.5f) / 255.5f, gamma) + 0.5f);
                 if (c > 255) c = 255;
             }
-            rgb = rgb << 8 | (uint32_t)c;
+            curve[k][i] = (uint8_t)c;
         }
-        out[i] = 0xff000000u | rgb;
-    }
+    /* Smooth lighting scales the texture's own colour. The original look picks the
+     * nearest palette colour from the game's colormap, which speckles dim walls.
+     * The last 32 colours glow and are never darkened. */
+    for (row = 0; row < R_SHADE_ROWS; row++)
+        for (i = 0; i < 256; i++) {
+            uint32_t rgb = 0;
+            int index = i, scale = 32;
+            if (row != R_UNLIT_ROW) {
+                if (!smooth) index = colormap[row * 256 + i];
+                else if (i < 224) scale = 64 - row;
+            }
+            for (k = 0; k < 3; k++) {
+                int c = base[index * 3 + k] * scale / 32;
+                rgb = rgb << 8 | curve[k][c < 255 ? c : 255];
+            }
+            out[row * 256 + i] = 0xff000000u | rgb;
+        }
     return true;
 }

@@ -1,7 +1,7 @@
 /* The OpenGL renderer: OpenGL 2.1 and GLSL 1.20, loaded at run time so that no
  * GL library or header is needed to build. It keeps the palette look of the
  * software renderer: textures stay as palette indices and the shaders light
- * them through the game's colormap. */
+ * them through a table of shaded colours. */
 #include "platform.h"
 #include "render.h"
 
@@ -134,12 +134,12 @@ static bool load_functions(void)
 /* ---- shaders -------------------------------------------------------------- */
 
 #define LOOKUP \
-    "uniform sampler2D u_tex, u_colormap, u_palette;\n" \
-    "vec4 pal(float i) { return texture2D(u_palette, vec2((i * 255.0 + 0.5) / 256.0, 0.5)); }\n" \
-    "vec4 shade(float i, float light) {\n" \
-    "    float row = floor(clamp((1.0 - light) * 63.75, 0.0, 63.0));\n" \
-    "    return pal(texture2D(u_colormap, vec2((i * 255.0 + 0.5) / 256.0, (row + 0.5) / 64.0)).r);\n" \
-    "}\n"
+    "uniform sampler2D u_tex, u_shades;\n" \
+    "vec4 lookup(float i, float row) {\n" \
+    "    return texture2D(u_shades, vec2((i * 255.0 + 0.5) / 256.0, (row + 0.5) / 65.0));\n" \
+    "}\n" \
+    "vec4 pal(float i) { return lookup(i, 64.0); }\n" \
+    "vec4 shade(float i, float light) { return lookup(i, floor(clamp((1.0 - light) * 63.75, 0.0, 63.0))); }\n"
 
 static const char *world_vs =
     "attribute vec3 a_pos; attribute vec2 a_tex; attribute vec2 a_light; attribute vec4 a_styles;\n"
@@ -157,12 +157,17 @@ static const char *world_fs =
     "uniform sampler2D u_lightmap; uniform vec4 u_lights[32]; uniform int u_nlights; uniform float u_fullbright;\n"
     "varying vec2 v_tex, v_light; varying vec4 v_scale; varying vec3 v_pos;\n"
     "void main() {\n"
+    /* The card picks a mip level from the axis that shrinks fastest, which smears
+     * walls seen at an angle. Bias it back towards the other axis. */
+    "    vec2 dx = dFdx(v_tex), dy = dFdy(v_tex);\n"
+    "    float a = max(dot(dx, dx), 1e-12), b = max(dot(dy, dy), 1e-12);\n"
+    "    float bias = max(0.5 * log2(min(a, b) / max(a, b)), -3.0) - 0.5;\n"
     "    float light = dot(texture2D(u_lightmap, v_light), v_scale) + u_fullbright;\n"
     "    for (int i = 0; i < 32; i++) {\n"
     "        if (i >= u_nlights) break;\n"
     "        light += max(0.0, u_lights[i].w - distance(u_lights[i].xyz, v_pos)) / 255.0;\n"
     "    }\n"
-    "    gl_FragColor = shade(texture2D(u_tex, v_tex).r, min(light, 1.0));\n"
+    "    gl_FragColor = shade(texture2D(u_tex, v_tex, bias).r, min(light, 1.0));\n"
     "}\n";
 
 /* sky and liquids, which are drawn unlit */
@@ -303,7 +308,7 @@ static bool build_program(int i, const char *vs, const char *fs)
 #undef U
     glUseProgram(p);
     {
-        static const char *samplers[] = { "u_tex", "u_colormap", "u_palette", "u_lightmap" };
+        static const char *samplers[] = { "u_tex", "u_unused", "u_shades", "u_lightmap" };
         for (k = 0; k < 4; k++) {
             at = glGetUniformLocation(p, samplers[k]);
             if (at >= 0) glUniform1i(at, k);
@@ -337,10 +342,10 @@ typedef struct { float pos[3], normal[3]; } avert_t;
 
 
 static gbsp_t *gbsps;
-static GLuint colormap_tex, palette_tex, warp_tex;
+static GLuint shade_tex, warp_tex;
 static int warp_w, warp_h;
 static int win_w, win_h;
-static const uint32_t *frame_palette;
+static const uint32_t *frame_shades;
 static rview_t rv;
 static double rtime;
 
@@ -888,8 +893,7 @@ static void use_draw(int mode)
     glUseProgram(prog[P_DRAW].id);
     screen_matrix();
     glUniform1i(prog[P_DRAW].mode, mode);
-    bind(1, colormap_tex);
-    bind(2, palette_tex);
+    bind(2, shade_tex);
 }
 
 static void flush_2d(void)
@@ -950,27 +954,27 @@ static void gl_dim(int height)
 
 /* ---- the frame ------------------------------------------------------------ */
 
-static void upload_palette(void)
+static void upload_shades(void)
 {
-    uint8_t rgba[256 * 4];
+    static uint8_t rgba[R_SHADE_ROWS * 256 * 4];
     int i;
-    for (i = 0; i < 256; i++) {
-        uint32_t c = frame_palette[i];
+    for (i = 0; i < R_SHADE_ROWS * 256; i++) {
+        uint32_t c = frame_shades[i];
         rgba[i * 4] = (uint8_t)(c >> 16);
         rgba[i * 4 + 1] = (uint8_t)(c >> 8);
         rgba[i * 4 + 2] = (uint8_t)c;
         rgba[i * 4 + 3] = 255;
     }
-    glBindTexture(GL_TEXTURE_2D, palette_tex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glBindTexture(GL_TEXTURE_2D, shade_tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, R_SHADE_ROWS, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }
 
-static void gl_begin_frame(int width, int height, const uint32_t *palette)
+static void gl_begin_frame(int width, int height, const uint32_t *shades)
 {
     win_w = width;
     win_h = height;
-    frame_palette = palette;
-    upload_palette();
+    frame_shades = shades;
+    upload_shades();
     glViewport(0, 0, width, height);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1);
@@ -1020,8 +1024,7 @@ static void gl_render_view(const refdef_t *rd)
     glEnable(GL_CULL_FACE);
     glFrontFace(GL_CW);
     glCullFace(GL_BACK);
-    bind(1, colormap_tex);
-    bind(2, palette_tex);
+    bind(2, shade_tex);
 
     draw_world();
     n = r_entity_list(list, COUNTOF(list));
@@ -1053,7 +1056,7 @@ static void gl_render_view(const refdef_t *rd)
 
 static bool gl_init(void)
 {
-    static const uint8_t none[256 * 4];
+    static const uint8_t none[R_SHADE_ROWS * 256 * 4];
     if (!load_functions()) return false;
     attribs(0);
     if (!build_program(P_WORLD, world_vs, world_fs) || !build_program(P_SPECIAL, special_vs, special_fs) ||
@@ -1063,8 +1066,7 @@ static bool gl_init(void)
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glDisable(GL_DITHER);
-    colormap_tex = make_texture(256, 64, GL_LUMINANCE, r_colormap, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    palette_tex = make_texture(256, 1, GL_RGBA, none, GL_NEAREST, GL_CLAMP_TO_EDGE);
+    shade_tex = make_texture(256, R_SHADE_ROWS, GL_RGBA, none, GL_NEAREST, GL_CLAMP_TO_EDGE);
     return true;
 }
 
@@ -1104,8 +1106,7 @@ static void gl_shutdown(void)
             glDeleteProgram(prog[i].id);
             prog[i].id = 0;
         }
-    glDeleteTextures(1, &colormap_tex);
-    glDeleteTextures(1, &palette_tex);
+    glDeleteTextures(1, &shade_tex);
     if (warp_tex) glDeleteTextures(1, &warp_tex);
     warp_tex = 0;
 }

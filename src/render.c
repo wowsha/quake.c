@@ -2,7 +2,6 @@
 #include "render.h"
 
 const uint8_t *r_basepal;
-const uint8_t *r_colormap;
 
 static uint8_t *leaf_vis, *node_vis;
 static int *face_seen;
