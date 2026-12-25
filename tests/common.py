@@ -47,13 +47,13 @@ def read_from_paks(data, name):
 
 
 def playable_maps(data):
-    """Every level in the paks this engine reads (BSP version 29)."""
+    """Every level in the paks."""
     maps = {}
     for pak in sorted((Path(data) / "id1").glob("*.pak")):
         with open(pak, "rb") as f:
             for name, (at, _) in pak_files(pak).items():
                 if name.startswith("maps/") and name.endswith(".bsp") and not name.startswith("maps/b_"):
                     f.seek(at)
-                    if f.read(4) == struct.pack("<i", 29):
+                    if f.read(4) in (struct.pack("<i", 29), b"BSP2"):
                         maps[name[5:-4]] = True
     return sorted(maps)

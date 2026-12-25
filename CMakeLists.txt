@@ -16,6 +16,13 @@ if(QUAKEC_VERSION)
   endif()
   string(REGEX REPLACE "^v" "" QUAKEC_VERSION_NUMBER "${QUAKEC_VERSION}")
   add_compile_definitions(ENGINE_VERSION="${QUAKEC_VERSION_NUMBER}" QUAKEC_RELEASE)
+else()
+  # not a release: named after the commit it was built from
+  execute_process(COMMAND git rev-parse --short=7 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                  OUTPUT_VARIABLE QUAKEC_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(QUAKEC_COMMIT)
+    add_compile_definitions(ENGINE_VERSION="${QUAKEC_COMMIT}")
+  endif()
 endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)

@@ -268,17 +268,19 @@ static dlight_t *alloc_light(int key, const float *origin)
 
 /* ---- messages ------------------------------------------------------------- */
 
-static void read_baseline(msg_t *m, entity_state_t *s)
+/* large: the second form, which starts with a byte saying what is 16 bits wide */
+static void read_baseline(msg_t *m, entity_state_t *s, bool large)
 {
-    int k;
-    s->model = msg_read_u8(m);
-    s->frame = msg_read_u8(m);
+    int k, bits = large ? msg_read_u8(m) : 0;
+    s->model = bits & B_LARGEMODEL ? msg_read_i16(m) & 0xffff : msg_read_u8(m);
+    s->frame = bits & B_LARGEFRAME ? msg_read_i16(m) & 0xffff : msg_read_u8(m);
     s->colormap = msg_read_u8(m);
     s->skin = msg_read_u8(m);
     for (k = 0; k < 3; k++) {
         s->origin[k] = msg_read_coord(m);
         s->angles[k] = msg_read_angle(m);
     }
+    if (bits & B_ALPHA) msg_read_u8(m);     /* transparency isn't drawn */
 }
 
 static model_t *model_at(int n) { return n > 0 && n < cl.num_models ? cl.models[n] : NULL; }
@@ -299,7 +301,14 @@ static void parse_server_info(msg_t *m)
     snd_stop_all();
     cl_reset();
     version = msg_read_i32(m);
-    if (version != PROTOCOL_VERSION) host_error("message protocol %d isn't supported", version);
+    if (version != PROTOCOL_VERSION && version != PROTOCOL_FITZ) {
+        if (host_skip_demo(version)) {
+            m->pos = m->len;    /* leave the rest unread */
+            return;
+        }
+        host_error("message protocol %d isn't supported", version);
+    }
+    cl.protocol = version;
     msg_read_u8(m);     /* player slots */
     msg_read_u8(m);     /* game type */
     q_strlcpy(cl.levelname, msg_read_string(m), sizeof(cl.levelname));
@@ -319,7 +328,7 @@ static void parse_server_info(msg_t *m)
     for (;;) {
         const char *s = msg_read_string(m);
         if (!*s) break;
-        if (cl.num_sounds >= 256) host_error("too many sounds");
+        if (cl.num_sounds >= COUNTOF(cl.sounds)) host_error("too many sounds");
         q_strlcpy(cl.sounds[cl.num_sounds++], s, sizeof(cl.sounds[0]));
     }
     if (!cl.world) host_error("the server sent no map");
@@ -337,13 +346,17 @@ static void parse_update(msg_t *m, int bits)
 
     if (cl.signon == SIGNON_DONE - 1) cl.signon = SIGNON_DONE;  /* the first update ends the handshake */
     if (bits & U_MOREBITS) bits |= msg_read_u8(m) << 8;
+    if (cl.protocol == PROTOCOL_FITZ) {
+        if (bits & U_EXTEND1) bits |= msg_read_u8(m) << 16;
+        if (bits & U_EXTEND2) bits |= (int)((uint32_t)msg_read_u8(m) << 24);
+    }
     e = entity(bits & U_LONGENTITY ? msg_read_i16(m) : msg_read_u8(m));
     base = &e->baseline;
     snap = e->updated != cl.prevtime;
     e->updated = cl.newtime;
 
     model = bits & U_MODEL ? msg_read_u8(m) : base->model;
-    if (set_model(e, model_at(model)) && !e->model) snap = true;
+    if (!(cl.protocol == PROTOCOL_FITZ && (bits & U_MODEL2)) && set_model(e, model_at(model)) && !e->model) snap = true;
     e->frame = bits & U_FRAME ? msg_read_u8(m) : base->frame;
     if (bits & U_COLORMAP) msg_read_u8(m);
     e->skin = bits & U_SKIN ? msg_read_u8(m) : base->skin;
@@ -355,6 +368,15 @@ static void parse_update(msg_t *m, int bits)
         static const int obit[3] = { U_ORIGIN1, U_ORIGIN2, U_ORIGIN3 }, abit[3] = { U_ANGLE1, U_ANGLE2, U_ANGLE3 };
         e->new_origin[k] = bits & obit[k] ? msg_read_coord(m) : base->origin[k];
         e->new_angles[k] = bits & abit[k] ? msg_read_angle(m) : base->angles[k];
+    }
+    if (cl.protocol == PROTOCOL_FITZ) {     /* the extra bytes follow the usual ones */
+        if (bits & U_ALPHA) msg_read_u8(m);
+        if (bits & U_FRAME2) e->frame = (e->frame & 255) | (msg_read_u8(m) << 8);
+        if (bits & U_MODEL2) {
+            model = (model & 255) | (msg_read_u8(m) << 8);
+            if (set_model(e, model_at(model)) && !e->model) snap = true;
+        }
+        if (bits & U_LERPFINISH) msg_read_u8(m);
     }
     /* monsters move in jumps; unless told otherwise, glide between them */
     e->stepping = !snap && (bits & U_NOLERP) && cvar_value("r_smooth") != 0;
@@ -379,6 +401,10 @@ static void parse_update(msg_t *m, int bits)
 static void parse_status(msg_t *m)
 {
     int bits = msg_read_i16(m) & 0xffff, k, items, gained;
+    if (cl.protocol == PROTOCOL_FITZ) {
+        if (bits & SU_EXTEND1) bits |= msg_read_u8(m) << 16;
+        if (bits & SU_EXTEND2) bits |= (int)((uint32_t)msg_read_u8(m) << 24);
+    }
     cl.viewheight = bits & SU_VIEWHEIGHT ? (float)msg_read_i8(m) : DEFAULT_VIEWHEIGHT;
     cl.idealpitch = bits & SU_IDEALPITCH ? (float)msg_read_i8(m) : 0;
     copy3(cl.old_velocity, cl.new_velocity);
@@ -400,6 +426,14 @@ static void parse_status(msg_t *m)
     cl.stats[STAT_AMMO] = msg_read_u8(m);
     for (k = 0; k < 4; k++) cl.stats[STAT_SHELLS + k] = msg_read_u8(m);
     cl.stats[STAT_ACTIVEWEAPON] = msg_read_u8(m);
+    if (cl.protocol != PROTOCOL_FITZ) return;
+    if (bits & SU_WEAPON2) cl.stats[STAT_WEAPON] |= msg_read_u8(m) << 8;
+    if (bits & SU_ARMOR2) cl.stats[STAT_ARMOR] |= msg_read_u8(m) << 8;
+    if (bits & SU_AMMO2) cl.stats[STAT_AMMO] |= msg_read_u8(m) << 8;
+    for (k = 0; k < 4; k++)
+        if (bits & (SU_SHELLS2 << k)) cl.stats[STAT_SHELLS + k] |= msg_read_u8(m) << 8;
+    if (bits & SU_WEAPONFRAME2) cl.stats[STAT_WEAPONFRAME] |= msg_read_u8(m) << 8;
+    if (bits & SU_WEAPONALPHA) msg_read_u8(m);
 }
 
 static void parse_sound(msg_t *m)
@@ -407,8 +441,9 @@ static void parse_sound(msg_t *m)
     int bits = msg_read_u8(m);
     int volume = bits & SND_VOLUME ? msg_read_u8(m) : 255;
     float attenuation = bits & SND_ATTENUATION ? (float)msg_read_u8(m) / 64 : 1;
-    int source = msg_read_i16(m) & 0xffff;
-    int index = msg_read_u8(m);
+    int source = bits & SND_LARGEENTITY ? (msg_read_i16(m) & 0xffff) << 3 : msg_read_i16(m) & 0xffff;
+    if (bits & SND_LARGEENTITY) source |= msg_read_u8(m) & 7;
+    int index = bits & SND_LARGESOUND ? msg_read_i16(m) & 0xffff : msg_read_u8(m);
     float org[3];
     msg_read_coords(m, org);
     snd_start(source >> 3, source & 7, sound_name(index), org, volume / 255.0f, attenuation);
@@ -496,13 +531,13 @@ static void parse_temp_entity(msg_t *m)
     }
 }
 
-static void parse_static(msg_t *m)
+static void parse_static(msg_t *m, bool large)
 {
     entity_t tmp, *e = &tmp;
     float lo[3], hi[3];
     int count;
     memset(e, 0, sizeof(*e));
-    read_baseline(m, &e->baseline);
+    read_baseline(m, &e->baseline, large);
     set_model(e, model_at(e->baseline.model));
     e->frame = e->baseline.frame;
     e->skin = e->baseline.skin;
@@ -550,6 +585,13 @@ void cl_parse(msg_t *m)
             break;
         }
         case SVC_SERVERINFO: parse_server_info(m); break;
+        /* sky boxes and fog aren't drawn; their bytes still have to be read */
+        case SVC_SKYBOX: msg_read_string(m); break;
+        case SVC_BF: break;
+        case SVC_FOG:
+            for (i = 0; i < 4; i++) msg_read_u8(m);
+            msg_read_i16(m);
+            break;
         case SVC_SETANGLE:
             for (i = 0; i < 3; i++) cl.viewangles[i] = msg_read_angle(m);
             break;
@@ -585,10 +627,16 @@ void cl_parse(msg_t *m)
         }
         case SVC_SPAWNBASELINE: {
             entity_t *e = entity(msg_read_i16(m));
-            read_baseline(m, &e->baseline);
+            read_baseline(m, &e->baseline, false);
             break;
         }
-        case SVC_SPAWNSTATIC: parse_static(m); break;
+        case SVC_SPAWNBASELINE2: {
+            entity_t *e = entity(msg_read_i16(m));
+            read_baseline(m, &e->baseline, true);
+            break;
+        }
+        case SVC_SPAWNSTATIC: parse_static(m, false); break;
+        case SVC_SPAWNSTATIC2: parse_static(m, true); break;
         case SVC_TEMPENTITY: parse_temp_entity(m); break;
         case SVC_SETPAUSE: cl.paused = msg_read_u8(m) != 0; break;
         case SVC_SIGNONNUM: cl.signon = msg_read_u8(m); break;
@@ -599,11 +647,12 @@ void cl_parse(msg_t *m)
             if (stat < STAT_COUNT) cl.stats[stat] = value;
             break;
         }
-        case SVC_SPAWNSTATICSOUND: {
+        case SVC_SPAWNSTATICSOUND:
+        case SVC_SPAWNSTATICSOUND2: {
             float org[3];
             int index, volume;
             msg_read_coords(m, org);
-            index = msg_read_u8(m);
+            index = cmd == SVC_SPAWNSTATICSOUND2 ? msg_read_i16(m) & 0xffff : msg_read_u8(m);
             volume = msg_read_u8(m);
             snd_static(sound_name(index), org, (float)volume, (float)msg_read_u8(m) / 64);
             break;

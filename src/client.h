@@ -68,8 +68,9 @@ typedef struct {
     int viewentity;
 
     bsp_t *world;
-    model_t *models[256];   int num_models;
-    char sounds[256][64];   int num_sounds;
+    model_t *models[MAX_PRECACHE];  int num_models;
+    char sounds[MAX_PRECACHE][64];  int num_sounds;
+    int protocol;
     entity_t entities[MAX_CL_ENTITIES];     int num_entities;
     entity_t statics[MAX_STATICS];          int num_statics;
     entity_t temps[512];                    int num_temps;  /* lightning segments */
@@ -117,5 +118,6 @@ void view_palette_invalidate(void);
 void host_center_print(const char *text);
 void host_level_started(void);
 void host_server_closed(void);
+bool host_skip_demo(int protocol);   /* false unless a demo is playing */
 
 #endif

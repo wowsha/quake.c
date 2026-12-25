@@ -12,6 +12,12 @@ LDFLAGS += -fsanitize=address,undefined
 BUILD = build-san
 endif
 
+# builds that aren't releases are named after their commit
+COMMIT := $(shell git rev-parse --short=7 HEAD 2>/dev/null)
+ifneq ($(COMMIT),)
+WARN += -DENGINE_VERSION=\"$(COMMIT)\"
+endif
+
 SRC = $(wildcard src/*.c)
 HDR = $(wildcard src/*.h)
 

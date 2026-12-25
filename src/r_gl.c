@@ -158,7 +158,7 @@ static const char *world_vs =
 
 static const char *world_fs =
     LOOKUP
-    "uniform sampler2D u_lightmap; uniform vec4 u_lights[32]; uniform int u_nlights; uniform float u_fullbright;\n"
+    "uniform sampler2D u_lightmap; uniform vec4 u_lights[32]; uniform int u_nlights; uniform float u_fullbright, u_key;\n"
     "varying vec2 v_tex, v_light; varying vec4 v_scale; varying vec3 v_pos;\n"
     "void main() {\n"
     /* The card picks a mip level from the axis that shrinks fastest, which smears
@@ -171,7 +171,9 @@ static const char *world_fs =
     "        if (i >= u_nlights) break;\n"
     "        light += max(0.0, u_lights[i].w - distance(u_lights[i].xyz, v_pos)) / 255.0;\n"
     "    }\n"
-    "    gl_FragColor = shade(texture2D(u_tex, v_tex, bias).r, min(light, 1.0));\n"
+    "    float index = texture2D(u_tex, v_tex, bias).r;\n"
+    "    if (u_key > 0.5 && index > 254.5 / 255.0) discard;\n"     /* holes in fences */
+    "    gl_FragColor = shade(index, min(light, 1.0));\n"
     "}\n";
 
 /* sky and liquids, which are drawn unlit */
@@ -643,6 +645,7 @@ static void draw_chains(gbsp_t *g, const float *matrix, const float *eye, int fr
             }
             if (!count) continue;
             bind(0, g->textures[tex->id]);
+            if (!special) glUniform1f(prog[p].key, tex->name[0] == '{' ? 1.0f : 0.0f);
             if (special) {
                 glUniform1i(prog[p].sky, tex->sky);
                 glUniform2f(prog[p].size, (float)tex->width, (float)tex->height);

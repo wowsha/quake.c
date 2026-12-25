@@ -132,7 +132,13 @@ static void light_span(const bsp_t *b, const face_t *f, const float *axis, int *
     *hi_out = (int)ceilf(hi / 16);
 }
 
-static void load_faces(bsp_t *b, lump_t faces, lump_t infos, lump_t edges, lump_t surfedges)
+static int face_edges(const uint8_t *faces, int i, bool wide)
+{
+    int n = wide ? get_i32(faces + i * 28 + 12) : get_i16(faces + i * 20 + 8);
+    return n > 0 && n <= 64 ? n : 0;    /* 0 fails the check below */
+}
+
+static void load_faces(bsp_t *b, lump_t faces, lump_t infos, lump_t edges, lump_t surfedges, bool wide)
 {
     int i, k, total = 0;
 
@@ -155,20 +161,21 @@ static void load_faces(bsp_t *b, lump_t faces, lump_t infos, lump_t edges, lump_
 
     b->num_faces = faces.count;
     b->faces = xcalloc((size_t)faces.count, sizeof(face_t));
-    for (i = 0; i < faces.count; i++) total += get_i16(faces.p + i * 20 + 8) > 0 ? get_i16(faces.p + i * 20 + 8) : 0;
+    for (i = 0; i < faces.count; i++) total += face_edges(faces.p, i, wide);
     b->num_face_verts = total;
     b->face_verts = xcalloc((size_t)total, sizeof(int));
 
     total = 0;
     for (i = 0; i < faces.count; i++) {
-        const uint8_t *p = faces.p + i * 20;
+        const uint8_t *p = faces.p + i * (wide ? 28 : 20);
         face_t *f = &b->faces[i];
-        int plane = get_u16(p), first = get_i32(p + 4), num = get_i16(p + 8), info = get_i16(p + 10);
-        check(plane < b->num_planes, b->name, "face plane");
+        int plane = wide ? get_i32(p) : get_u16(p), first = get_i32(p + (wide ? 8 : 4));
+        int num = face_edges(faces.p, i, wide), info = wide ? get_i32(p + 16) : get_i16(p + 10);
+        check(plane >= 0 && plane < b->num_planes, b->name, "face plane");
         check(num >= 3 && num <= 64 && first >= 0 && first <= surfedges.count - num, b->name, "face edges");
         check(info >= 0 && info < b->num_texinfo, b->name, "face texinfo");
         f->plane = &b->planes[plane];
-        f->back = get_i16(p + 2) != 0;
+        f->back = (wide ? get_i32(p + 4) : get_i16(p + 2)) != 0;
         f->info = &b->texinfo[info];
         f->first_vert = total;
         f->num_verts = num;
@@ -177,13 +184,13 @@ static void load_faces(bsp_t *b, lump_t faces, lump_t infos, lump_t edges, lump_
             int ae = e < 0 ? -e : e;
             int v;
             check(ae >= 0 && ae < edges.count, b->name, "edge");
-            v = get_u16(edges.p + ae * 4 + (e < 0 ? 2 : 0));
-            check(v < b->num_verts, b->name, "vertex");
+            v = wide ? get_i32(edges.p + ae * 8 + (e < 0 ? 4 : 0)) : get_u16(edges.p + ae * 4 + (e < 0 ? 2 : 0));
+            check(v >= 0 && v < b->num_verts, b->name, "vertex");
             b->face_verts[total++] = v;
         }
-        memcpy(f->styles, p + 12, 4);
+        memcpy(f->styles, p + (wide ? 20 : 12), 4);
         while (f->num_styles < 4 && f->styles[f->num_styles] != 255) f->num_styles++;
-        f->light_offset = get_i32(p + 16);
+        f->light_offset = get_i32(p + (wide ? 24 : 16));
         if (!f->info->special) {
             int s0, s1, t0, t1;
             light_span(b, f, f->info->s, &s0, &s1);
@@ -240,10 +247,13 @@ static bsp_t *load_bsp(const char *name)
     int size, i, k;
     uint8_t *data = fs_load(name, &size);
     bsp_t *b;
+    bool wide;                  /* BSP2: 32-bit indices, for very large levels */
     lump_t ents, planes, textures, verts, vis, nodes, texinfo, faces, lighting, clips, leafs, marks, edges, surfedges, models;
 
     if (!data) return NULL;
-    check(size >= 4 + 15 * 8 && get_i32(data) == BSP_VERSION, name, "header (only BSP version 29 is supported)");
+    check(size >= 4 + 15 * 8 && (get_i32(data) == BSP_VERSION || !memcmp(data, "BSP2", 4)), name,
+          "header (only BSP version 29 and BSP2 are supported)");
+    wide = !memcmp(data, "BSP2", 4);
     b = xcalloc(1, sizeof(*b));
     q_strlcpy(b->name, name, sizeof(b->name));
     b->data = data;
@@ -253,14 +263,14 @@ static bsp_t *load_bsp(const char *name)
     textures = get_lump(data, size, 2, 1, name);
     verts = get_lump(data, size, 3, 12, name);
     vis = get_lump(data, size, 4, 1, name);
-    nodes = get_lump(data, size, 5, 24, name);
+    nodes = get_lump(data, size, 5, wide ? 44 : 24, name);
     texinfo = get_lump(data, size, 6, 40, name);
-    faces = get_lump(data, size, 7, 20, name);
+    faces = get_lump(data, size, 7, wide ? 28 : 20, name);
     lighting = get_lump(data, size, 8, 1, name);
-    clips = get_lump(data, size, 9, 8, name);
-    leafs = get_lump(data, size, 10, 28, name);
-    marks = get_lump(data, size, 11, 2, name);
-    edges = get_lump(data, size, 12, 4, name);
+    clips = get_lump(data, size, 9, wide ? 12 : 8, name);
+    leafs = get_lump(data, size, 10, wide ? 44 : 28, name);
+    marks = get_lump(data, size, 11, wide ? 4 : 2, name);
+    edges = get_lump(data, size, 12, wide ? 8 : 4, name);
     surfedges = get_lump(data, size, 13, 4, name);
     models = get_lump(data, size, 14, 64, name);
 
@@ -290,57 +300,57 @@ static bsp_t *load_bsp(const char *name)
     b->num_leafs = leafs.count;
     b->leafs = xcalloc((size_t)leafs.count, sizeof(leaf_t));
     for (i = 0; i < nodes.count; i++) {
-        const uint8_t *p = nodes.p + i * 24;
+        const uint8_t *p = nodes.p + i * (wide ? 44 : 24);
         node_t *n = &b->nodes[i];
         n->plane = get_i32(p);
         check(n->plane >= 0 && n->plane < planes.count, name, "node plane");
         for (k = 0; k < 2; k++) {
-            int c = get_i16(p + 4 + k * 2);
+            int c = wide ? get_i32(p + 4 + k * 4) : get_i16(p + 4 + k * 2);
             n->children[k] = c;
             /* children always come after their parent, which also rules out cycles */
             check(c >= 0 ? c < nodes.count && c > i : ~c < leafs.count, name, "node child");
         }
         for (k = 0; k < 3; k++) {
-            n->mins[k] = get_i16(p + 8 + k * 2);
-            n->maxs[k] = get_i16(p + 14 + k * 2);
+            n->mins[k] = wide ? get_f32(p + 12 + k * 4) : get_i16(p + 8 + k * 2);
+            n->maxs[k] = wide ? get_f32(p + 24 + k * 4) : get_i16(p + 14 + k * 2);
         }
-        n->first_face = get_u16(p + 20);
-        n->num_faces = get_u16(p + 22);
-        check(n->first_face + n->num_faces <= faces.count, name, "node faces");
+        n->first_face = wide ? get_i32(p + 36) : get_u16(p + 20);
+        n->num_faces = wide ? get_i32(p + 40) : get_u16(p + 22);
+        check(n->first_face >= 0 && n->num_faces >= 0 && n->first_face <= faces.count - n->num_faces, name, "node faces");
     }
     b->num_marks = marks.count;
     b->marks = xcalloc((size_t)marks.count, sizeof(int));
     for (i = 0; i < marks.count; i++) {
-        b->marks[i] = get_u16(marks.p + i * 2);
-        check(b->marks[i] < faces.count, name, "mark");
+        b->marks[i] = wide ? get_i32(marks.p + i * 4) : get_u16(marks.p + i * 2);
+        check(b->marks[i] >= 0 && b->marks[i] < faces.count, name, "mark");
     }
     for (i = 0; i < leafs.count; i++) {
-        const uint8_t *p = leafs.p + i * 28;
+        const uint8_t *p = leafs.p + i * (wide ? 44 : 28);
         leaf_t *l = &b->leafs[i];
         l->contents = get_i32(p);
         if (l->contents >= 0) l->contents = CONTENTS_EMPTY;
         l->vis_offset = get_i32(p + 4);
-        l->first_mark = get_u16(p + 20);
-        l->num_marks = get_u16(p + 22);
-        check(l->first_mark + l->num_marks <= marks.count, name, "leaf marks");
-        memcpy(l->ambient, p + 24, 4);
+        l->first_mark = wide ? get_i32(p + 32) : get_u16(p + 20);
+        l->num_marks = wide ? get_i32(p + 36) : get_u16(p + 22);
+        check(l->first_mark >= 0 && l->num_marks >= 0 && l->first_mark <= marks.count - l->num_marks, name, "leaf marks");
+        memcpy(l->ambient, p + (wide ? 40 : 24), 4);
         l->parent = -1;
     }
 
     load_textures(b, textures);
-    load_faces(b, faces, texinfo, edges, surfedges);
+    load_faces(b, faces, texinfo, edges, surfedges, wide);
     link_parents(b);
 
     b->num_clipnodes = clips.count;
     b->clipnodes = xcalloc((size_t)clips.count, sizeof(clipnode_t));
     for (i = 0; i < clips.count; i++) {
-        const uint8_t *p = clips.p + i * 8;
+        const uint8_t *p = clips.p + i * (wide ? 12 : 8);
         b->clipnodes[i].plane = get_i32(p);
         check(b->clipnodes[i].plane >= 0 && b->clipnodes[i].plane < planes.count, name, "clip plane");
         for (k = 0; k < 2; k++) {
-            int c = get_i16(p + 4 + k * 2);
+            int c = wide ? get_i32(p + 4 + k * 4) : get_i16(p + 4 + k * 2);
             /* very large maps store node indices above 32767 as unsigned */
-            if (c < -15) c += 65536;
+            if (!wide && c < -15) c += 65536;
             b->clipnodes[i].children[k] = c;
             check(c < 0 || (c < clips.count && c > i), name, "clip child");
         }

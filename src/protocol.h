@@ -4,6 +4,16 @@
 #define PROTOCOL_H
 
 #define PROTOCOL_VERSION 15
+/* FitzQuake's extension, used only by levels with more than 256 models or sounds */
+#define PROTOCOL_FITZ 666
+#define MAX_PRECACHE 2048
+
+enum { SVC_SKYBOX = 37, SVC_BF = 40, SVC_FOG, SVC_SPAWNBASELINE2, SVC_SPAWNSTATIC2, SVC_SPAWNSTATICSOUND2 };
+enum { U_EXTEND1 = 1 << 15, U_ALPHA = 1 << 16, U_FRAME2 = 1 << 17, U_MODEL2 = 1 << 18, U_LERPFINISH = 1 << 19,
+       U_EXTEND2 = 1 << 23 };
+enum { B_LARGEMODEL = 1, B_LARGEFRAME = 2, B_ALPHA = 4 };
+enum { SU_EXTEND1 = 1 << 15, SU_WEAPON2 = 1 << 16, SU_ARMOR2 = 1 << 17, SU_AMMO2 = 1 << 18, SU_SHELLS2 = 1 << 19,
+       SU_EXTEND2 = 1 << 23, SU_WEAPONFRAME2 = 1 << 24, SU_WEAPONALPHA = 1 << 25 };
 #define DEFAULT_VIEWHEIGHT 22
 
 enum {
@@ -29,7 +39,7 @@ enum {
     SU_ARMOR = 1 << 13, SU_WEAPON = 1 << 14
 };
 
-enum { SND_VOLUME = 1, SND_ATTENUATION = 2 };
+enum { SND_VOLUME = 1, SND_ATTENUATION = 2, SND_LARGEENTITY = 8, SND_LARGESOUND = 16 };
 
 enum {
     STAT_HEALTH, STAT_FRAGS, STAT_WEAPON, STAT_AMMO, STAT_ARMOR, STAT_WEAPONFRAME, STAT_SHELLS,

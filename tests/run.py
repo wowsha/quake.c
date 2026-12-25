@@ -53,8 +53,6 @@ def load_map(name):
     e = engine("map-" + name)
     shot = e.home / "shot.tga"
     code, out = e.run("-screenshot", str(shot), "+map", name, frames=90)
-    if code == 0 and "too many models" in out:
-        return name, None, out      # beyond original Quake's limit of 256
     ok = code == 0 and "Error:" not in out and shot.exists() and colours(shot) > 20
     return name, ok, out
 
@@ -63,21 +61,18 @@ maps = playable_maps(opt.data)
 if opt.quick:
     maps = [m for m in ("start", "lq_e1m1", "lq_e2m1") if m in maps]
 check("found levels in the data", len(maps) >= 3, str(maps))
-skipped = []
 with ThreadPoolExecutor(4) as pool:
     for name, ok, out in pool.map(load_map, maps):
-        if ok is None:
-            skipped.append(name)
-            print("skip level " + name + " (more than 256 models)")
-        else:
-            check("level " + name, ok, out)
-check("most levels load", len(skipped) <= len(maps) // 5, str(skipped))
+        check("level " + name, ok, out)
 
 # -- playing --------------------------------------------------------------------
 e = engine("demo")
-for demo in ("demo1", "demo2"):   # demo3 is recorded in a newer protocol
+for demo in ("demo1", "demo2"):
     code, out = e.run("-benchmark", "+timedemo", demo, frames=50000)
     check("plays " + demo, code == 0 and " fps" in out and "Error:" not in out, out)
+
+code, out = engine("newer-demo").run("+playdemo", "demo3", *waits(20), "+echo", "carried", "on", frames=60)
+check("turns down a demo from a newer engine", code == 0 and "isn't supported" in out and "Error:" not in out, out)
 
 e = engine("save")
 code, out = e.run("+map", "start", *waits(20), "+save", "slot", *waits(5), frames=60)

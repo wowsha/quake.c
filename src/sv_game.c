@@ -384,8 +384,14 @@ static void b_makestatic(vm_t *vm)
     edict_t *e = arg_ent(vm, 0);
     msg_t *m = &sv.signon;
     int i, model = sv_model_index(vm_string(vm, EI(e, model)));
-    msg_byte(m, SVC_SPAWNSTATIC);
-    msg_byte(m, model > 0 ? model : 0);
+    if (model > 255) {
+        msg_byte(m, SVC_SPAWNSTATIC2);
+        msg_byte(m, B_LARGEMODEL);
+        msg_short(m, model);
+    } else {
+        msg_byte(m, SVC_SPAWNSTATIC);
+        msg_byte(m, model > 0 ? model : 0);
+    }
     msg_byte(m, (int)EF(e, frame));
     msg_byte(m, (int)EF(e, colormap));
     msg_byte(m, (int)EF(e, skin));
@@ -425,9 +431,10 @@ static void b_ambientsound(vm_t *vm)
         return;
     }
     vm_arg_vec(vm, 0, org);
-    msg_byte(m, SVC_SPAWNSTATICSOUND);
+    msg_byte(m, index > 255 ? SVC_SPAWNSTATICSOUND2 : SVC_SPAWNSTATICSOUND);
     for (i = 0; i < 3; i++) msg_coord(m, org[i]);
-    msg_byte(m, index);
+    if (index > 255) msg_short(m, index);
+    else msg_byte(m, index);
     msg_byte(m, (int)(vm_arg_f(vm, 2) * 255));
     msg_byte(m, (int)(vm_arg_f(vm, 3) * 64));
 }

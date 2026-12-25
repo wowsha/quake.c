@@ -15,7 +15,7 @@ opt = ap.parse_args()
 e = Engine(opt.exe, opt.data, tempfile.mkdtemp(prefix="quakec-bench-"))
 rows, slow = [], False
 for width, height in ((640, 480), (1280, 720), (1920, 1080)):
-    for demo in ("demo1", "demo2"):   # demo3 is recorded in a newer protocol
+    for demo in ("demo1", "demo2"):
         code, out = e.run("-benchmark", "+vid_width", str(width), "+vid_height", str(height),
                           "+r_pixelsize", "1", "+timedemo", demo, frames=50000, timeout=600)
         found = re.search(r"(\d+) frames, [\d.]+ seconds: ([\d.]+) fps", out)

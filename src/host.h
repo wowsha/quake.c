@@ -24,7 +24,7 @@ typedef struct {
 
 extern host_t host;
 
-bool host_ingame(void);         /* a single player game is under way */
+bool host_ingame(void);                 /* a single player game is under way */
 bool host_can_save(void);
 bool host_save_title(int slot, char *out, size_t size);
 void host_shutdown_game(void);

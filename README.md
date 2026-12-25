@@ -45,6 +45,16 @@ installing it (this needs `curl` and `tar`, which Windows, macOS and most Linux
 systems have). Turn it off with **Check for updates** in Options or start the
 game with `-noupdate`. Builds you compile yourself never check.
 
+## LibreQuake
+
+No Quake data? [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) is a
+free replacement. Download `full.zip` from its releases, unpack it, and point
+the engine at the folder that holds `id1`:
+
+    quake -basedir path/to/full
+
+Full screen is under Options, on Alt+Enter, or `-fullscreen`.
+
 ## Tests
 
 `make check` runs the unit tests and then the engine against

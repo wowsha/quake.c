@@ -293,6 +293,16 @@ static void finish_demo(void)
     else host.dest = DEST_CONSOLE;
 }
 
+static bool demo_unsupported;
+
+bool host_skip_demo(int protocol)
+{
+    if (!host.demo_playing) return false;
+    con_printf("This demo uses protocol %d, which isn't supported.\n", protocol);
+    demo_unsupported = true;
+    return true;
+}
+
 static bool demo_packet(void)
 {
     msg_t m;
@@ -307,7 +317,9 @@ static bool demo_packet(void)
     m.len = m.cap = length;
     demo.pos += 16 + length;
     cl_parse(&m);
-    return true;
+    if (!demo_unsupported) return true;
+    demo_unsupported = false;
+    return false;       /* as if it had ended: on to the next one */
 }
 
 static void demo_frame(float dt)

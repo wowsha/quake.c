@@ -137,12 +137,14 @@ void sv_start_sound(edict_t *e, int channel, const char *name, int volume, float
     }
     if (volume != 255) bits |= SND_VOLUME;
     if (attenuation != 1) bits |= SND_ATTENUATION;
+    if (index > 255) bits |= SND_LARGESOUND;
     msg_byte(m, SVC_SOUND);
     msg_byte(m, bits);
     if (bits & SND_VOLUME) msg_byte(m, volume);
     if (bits & SND_ATTENUATION) msg_byte(m, (int)(attenuation * 64));
     msg_short(m, (e->index << 3) | (channel & 7));
-    msg_byte(m, index);
+    if (bits & SND_LARGESOUND) msg_short(m, index);
+    else msg_byte(m, index);
     for (i = 0; i < 3; i++)
         msg_coord(m, e->v[sv.vm->f.origin + i].f + 0.5f * (e->v[sv.vm->f.mins + i].f + e->v[sv.vm->f.maxs + i].f));
 }
@@ -338,9 +340,16 @@ static void write_baselines(void)
         b->model = model > 0 ? model : 0;
         b->effects = 0;
 
-        msg_byte(m, SVC_SPAWNBASELINE);
-        msg_short(m, i);
-        msg_byte(m, b->model);
+        if (b->model > 255) {
+            msg_byte(m, SVC_SPAWNBASELINE2);
+            msg_short(m, i);
+            msg_byte(m, B_LARGEMODEL);
+            msg_short(m, b->model);
+        } else {
+            msg_byte(m, SVC_SPAWNBASELINE);
+            msg_short(m, i);
+            msg_byte(m, b->model);
+        }
         msg_byte(m, b->frame);
         msg_byte(m, b->colormap);
         msg_byte(m, b->skin);
@@ -539,8 +548,11 @@ static void write_status(msg_t *m)
     if (EF(p, weaponframe)) bits |= SU_WEAPONFRAME;
     if (EF(p, armorvalue)) bits |= SU_ARMOR;
 
+    weapon = sv_model_index(vm_string(sv.vm, EI(p, weaponmodel)));
+    if (weapon > 255) bits |= SU_WEAPON2 | SU_EXTEND1;
     msg_byte(m, SVC_CLIENTDATA);
     msg_short(m, bits);
+    if (bits & SU_EXTEND1) msg_byte(m, bits >> 16);
     if (bits & SU_VIEWHEIGHT) msg_byte(m, (int)p->v[sv.vm->f.view_ofs + 2].f);
     if (bits & SU_IDEALPITCH) msg_byte(m, (int)EF(p, idealpitch));
     for (k = 0; k < 3; k++) {
@@ -551,7 +563,6 @@ static void write_status(msg_t *m)
     msg_long(m, (int)((uint32_t)(int)EF(p, items) | ((uint32_t)(int)GF(serverflags) << 28)));
     if (bits & SU_WEAPONFRAME) msg_byte(m, (int)EF(p, weaponframe));
     if (bits & SU_ARMOR) msg_byte(m, (int)EF(p, armorvalue));
-    weapon = sv_model_index(vm_string(sv.vm, EI(p, weaponmodel)));
     msg_byte(m, weapon > 0 ? weapon : 0);
     msg_short(m, (int)EF(p, health));
     msg_byte(m, (int)EF(p, currentammo));
@@ -560,6 +571,7 @@ static void write_status(msg_t *m)
     msg_byte(m, (int)EF(p, ammo_rockets));
     msg_byte(m, (int)EF(p, ammo_cells));
     msg_byte(m, (int)EF(p, weapon));
+    if (bits & SU_WEAPON2) msg_byte(m, weapon >> 8);
 }
 
 /* Union of what can be seen from every leaf near the eye, since the view bobs. */
@@ -621,10 +633,12 @@ static void write_entities(msg_t *m)
         if ((int)EF(ent, effects) != base->effects) bits |= U_EFFECTS;
         if ((int)EF(ent, modelindex) != base->model) bits |= U_MODEL;
         if (e >= 256) bits |= U_LONGENTITY;
+        if ((bits & U_MODEL) && (int)EF(ent, modelindex) > 255) bits |= U_MODEL2 | U_EXTEND1;
         if (bits >= 256) bits |= U_MOREBITS;
 
         msg_byte(m, bits | U_SIGNAL);
         if (bits & U_MOREBITS) msg_byte(m, bits >> 8);
+        if (bits & U_EXTEND1) msg_byte(m, bits >> 16);
         if (bits & U_LONGENTITY) msg_short(m, e);
         else msg_byte(m, e);
         if (bits & U_MODEL) msg_byte(m, (int)EF(ent, modelindex));
@@ -638,6 +652,7 @@ static void write_entities(msg_t *m)
         if (bits & U_ANGLE2) msg_angle(m, ang[1]);
         if (bits & U_ORIGIN3) msg_coord(m, org[2]);
         if (bits & U_ANGLE3) msg_angle(m, ang[2]);
+        if (bits & U_MODEL2) msg_byte(m, (int)EF(ent, modelindex) >> 8);
     }
     free(pvs);
 }
@@ -652,7 +667,7 @@ void sv_connect_player(bool restored)
 
     msg_clear(m);
     msg_byte(m, SVC_SERVERINFO);
-    msg_long(m, PROTOCOL_VERSION);
+    msg_long(m, sv.num_models > 256 || sv.num_sounds > 256 ? PROTOCOL_FITZ : PROTOCOL_VERSION);
     msg_byte(m, 1);
     msg_byte(m, GF(deathmatch) != 0);
     msg_string(m, vm_string(sv.vm, EI(world, message)));

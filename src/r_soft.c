@@ -13,7 +13,7 @@
 #define NEAR_PLANE 1.0f
 #define SUBDIV 16
 
-enum { S_NORMAL, S_SKY, S_LIQUID, S_SPRITE };
+enum { S_NORMAL, S_SKY, S_LIQUID, S_SPRITE, S_FENCE };
 
 /* v(x, y) = v[0]*x + v[1]*y + v[2], at pixel centres */
 typedef struct {
@@ -505,6 +505,7 @@ static void draw_span(const surf_t *s, int x, int y, int n, bool ztest)
                     p = (uint16_t)(R_UNLIT | s->tex[at]);
                 } else {
                     p = s->lit[at];
+                    if (s->type == S_FENCE && (p & 255) == 255) continue;
                 }
                 out[i] = p;
                 z[i] = d;
@@ -605,7 +606,7 @@ static bool setup_surface(surf_t *s, const bsp_t *b, cacheset_t *set, int index,
         int mip = 0;
         while (mip < 3 && scale < limit[mip]) mip++;
         c = surface(b, set, index, tex, mip, lights, num_lights);
-        s->type = S_NORMAL;
+        s->type = tex->name[0] == '{' ? S_FENCE : S_NORMAL;
         s->lit = c->data;
         s->w = c->w;
         s->h = c->h;
@@ -619,6 +620,8 @@ static bool setup_surface(surf_t *s, const bsp_t *b, cacheset_t *set, int index,
     }
 }
 
+static void add_poly(const cvert_t *poly, int n, int surf);
+
 static void world_face(int index, void *ctx)
 {
     const bsp_t *b = cl.world;
@@ -627,13 +630,21 @@ static void world_face(int index, void *ctx)
     float v[MAX_POLY + 8][2], nearest = 1e9f;
     int n, i, y, y0, y1, first_span = num_spans, surf = num_surfs;
     const lcam_t *cam = ctx;
-    if (free_pixels <= 0) return;
+    bool fence = f->info->texture->name[0] == '{';
+    if (free_pixels <= 0 && !fence) return;
     n = face_camera_verts(b, f, NULL, NULL, poly);
     n = clip_view(poly, n, 3, NEAR_PLANE);
     if (!n) return;
     for (i = 0; i < n; i++) {
         project(poly[i].v, v[i]);
         if (poly[i].v[2] < nearest) nearest = poly[i].v[2];
+    }
+    /* a surface with holes hides nothing: it is drawn afterwards, against the depth buffer */
+    if (fence) {
+        GROW(surfs, num_surfs, cap_surfs);
+        if (setup_surface(&surfs[num_surfs], b, world_cache, index, cam, nearest, 0, world_lights, num_world_lights))
+            add_poly(poly, n, num_surfs++);
+        return;
     }
     row_range((const float (*)[2])v, n, 0, rh, &y0, &y1);
     for (y = y0; y < y1; y++) {
