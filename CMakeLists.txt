@@ -3,6 +3,11 @@ project(quakec VERSION 0.1.0 LANGUAGES C)
 
 option(QUAKEC_FETCH_SDL "Download SDL2 and link it statically" OFF)
 set(CMAKE_C_STANDARD 99)
+option(QUAKEC_SANITIZE "Build with address and undefined-behaviour checks" OFF)
+if(QUAKEC_SANITIZE AND NOT MSVC)
+  add_compile_options(-g -fsanitize=address,undefined -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 # Set by the release workflow. Names the version and turns on the update check.
 set(QUAKEC_VERSION "" CACHE STRING "Release tag this build is for, such as v1.2.0")
 if(QUAKEC_VERSION)
@@ -33,6 +38,12 @@ function(quakec_target name platform_file)
 endfunction()
 
 quakec_target(quake-headless platform/headless.c)
+
+enable_testing()
+quakec_target(quake-tests platform/headless.c)
+target_sources(quake-tests PRIVATE tests/unit.c)
+target_compile_definitions(quake-tests PRIVATE QUAKEC_NO_MAIN)
+add_test(NAME unit COMMAND quake-tests)
 
 if(QUAKEC_FETCH_SDL)
   include(FetchContent)

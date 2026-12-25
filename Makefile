@@ -26,7 +26,14 @@ $(BUILD)/quake-headless: $(SRC) $(HDR) platform/headless.c
 	@mkdir -p $(BUILD)
 	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) platform/headless.c $(LDFLAGS) -lm
 
+# unit tests, then the engine against LibreQuake (downloaded once into testdata/)
+check: $(BUILD)/quake-headless
+	$(CC) $(WARN) $(CFLAGS) -DQUAKEC_NO_MAIN -Isrc -o $(BUILD)/quake-tests $(SRC) platform/headless.c tests/unit.c $(LDFLAGS) -lm
+	$(BUILD)/quake-tests
+	python3 tests/get_data.py testdata
+	python3 tests/run.py --exe $(BUILD)/quake-headless --data testdata
+
 clean:
 	rm -rf build build-san
 
-.PHONY: all headless clean
+.PHONY: all headless check clean

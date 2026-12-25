@@ -10,9 +10,8 @@
 static enum { U_WAIT, U_CHECK, U_ASK, U_DOWNLOAD, U_UNPACK, U_TEST, U_DONE, U_FAILED, U_OFF } state;
 static char tag[64], exe[1024], dir[1100], reply[1100], archive[1200], unpacked[1200], fresh[1300];
 
-#ifdef QUAKEC_RELEASE
 /* "v1.2.3-beta" style: numbers first; a suffix comes before the plain version */
-static int compare_versions(const char *a, const char *b)
+int update_compare_versions(const char *a, const char *b)
 {
     int i;
     if (*a == 'v') a++;
@@ -27,6 +26,7 @@ static int compare_versions(const char *a, const char *b)
     return strcmp(a, b);
 }
 
+#ifdef QUAKEC_RELEASE
 /* the newest release that has a download for this system */
 static bool newest_release(const char *path)
 {
@@ -52,7 +52,7 @@ static bool newest_release(const char *path)
         found[n] = 0;
         /* players on a finished version are not offered test versions */
         if (strchr(found, '-') && !strchr(ENGINE_VERSION, '-')) continue;
-        if (compare_versions(found, tag) > 0) q_strlcpy(tag, found, sizeof(tag));
+        if (update_compare_versions(found, tag) > 0) q_strlcpy(tag, found, sizeof(tag));
     }
     free(text);
     return strcmp(tag, ENGINE_VERSION) != 0;

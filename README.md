@@ -44,3 +44,12 @@ Downloaded releases check GitHub for a newer version at start and ask before
 installing it (this needs `curl` and `tar`, which Windows, macOS and most Linux
 systems have). Turn it off with **Check for updates** in Options or start the
 game with `-noupdate`. Builds you compile yourself never check.
+
+## Tests
+
+`make check` runs the unit tests and then the engine against
+[LibreQuake](https://github.com/lavenderdotpet/LibreQuake), free game data it
+downloads for the purpose: every level, demos, saving and loading, menus and
+a few hundred deliberately damaged files. GitHub Actions does this on every
+build, with memory checkers, and puts frame rates from `tests/bench.py` in the
+run's summary.

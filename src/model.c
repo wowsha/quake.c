@@ -123,6 +123,11 @@ static void light_span(const bsp_t *b, const face_t *f, const float *axis, int *
         if (d < lo) lo = d;
         if (d > hi) hi = d;
     }
+    /* a damaged file can hold any number: report an impossible size, don't overflow */
+    if (!(lo >= -1e7f && hi <= 1e7f && lo <= hi)) {
+        lo = 0;
+        hi = 1e7f;
+    }
     *lo_out = (int)floorf(lo / 16);
     *hi_out = (int)ceilf(hi / 16);
 }
@@ -478,11 +483,15 @@ static float light_below(const bsp_t *b, int node, float x, float y, float top, 
             const face_t *f = &b->faces[n->first_face + i];
             const texinfo_t *ti = f->info;
             int s, t, at;
-            float sum = 0;
+            float fs, ft, sum = 0;
             if (ti->special) continue;
-            s = (int)floorf(x * ti->s[0] + y * ti->s[1] + z * ti->s[2] + ti->s[3]) - f->texmins[0];
-            t = (int)floorf(x * ti->t[0] + y * ti->t[1] + z * ti->t[2] + ti->t[3]) - f->texmins[1];
-            if (s < 0 || t < 0 || s > (f->light_w - 1) * 16 || t > (f->light_h - 1) * 16) continue;
+            /* compared as floats: a damaged file can put these far outside an int */
+            fs = floorf(x * ti->s[0] + y * ti->s[1] + z * ti->s[2] + ti->s[3]) - (float)f->texmins[0];
+            ft = floorf(x * ti->t[0] + y * ti->t[1] + z * ti->t[2] + ti->t[3]) - (float)f->texmins[1];
+            if (!(fs >= 0 && ft >= 0 && fs <= (float)((f->light_w - 1) * 16) && ft <= (float)((f->light_h - 1) * 16)))
+                continue;
+            s = (int)fs;
+            t = (int)ft;
             if (f->light_offset < 0) return 0;
             at = f->light_offset + (t >> 4) * f->light_w + (s >> 4);
             for (k = 0; k < f->num_styles; k++) {

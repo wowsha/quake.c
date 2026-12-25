@@ -33,6 +33,7 @@ void host_shutdown_game(void);
 void update_frame(void);
 bool update_key(int key);       /* true if the update question took the key */
 void update_draw(void);
+int update_compare_versions(const char *a, const char *b);
 
 /* input.c */
 void input_init(void);

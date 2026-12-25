@@ -278,6 +278,8 @@ static void next_demo(void)
     demo_next = -1;
 }
 
+static bool has_arg(const char *flag);
+
 static void finish_demo(void)
 {
     bool timing = demo.timing;
@@ -285,6 +287,7 @@ static void finish_demo(void)
         double took = plat_time() - demo.started;
         con_printf("%d frames, %.2f seconds: %.1f fps\n", demo.frames, took, took > 0 ? demo.frames / took : 0);
     }
+    if (timing && has_arg("-benchmark")) host.quit = true;
     disconnect();
     if (!timing && demo_next >= 0) next_demo();
     else host.dest = DEST_CONSOLE;
@@ -934,7 +937,7 @@ int quake_main(int argc, char **argv)
 
     argc_saved = argc;
     argv_saved = argv;
-    if (argc > 1 && !strcmp(argv[1], "-version")) {
+    if (has_arg("-version")) {
         printf("%s %s\n", ENGINE_NAME, ENGINE_VERSION);
         return 0;
     }

@@ -3,3 +3,5 @@ build*/
 *.PAK
 *.tga
 id1/
+testdata/
+__pycache__/

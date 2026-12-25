@@ -40,6 +40,19 @@ jobs:
         run: |
           exe=$(find build -maxdepth 2 \( -name quake -o -name quake.exe \) -type f | head -1)
           "$exe" -version
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/cache@v4
+        with:
+          path: testdata
+          key: librequake-0.09-beta
+      - name: Get test data
+        run: python tests/get_data.py testdata
+      - name: Engine tests (quick)
+        shell: bash
+        run: |
+          exe=$(find build -maxdepth 2 \( -name quake-headless -o -name quake-headless.exe \) -type f | head -1)
+          python tests/run.py --quick --exe "$exe" --data testdata
       - name: Package
         shell: bash
         run: |
@@ -60,9 +73,49 @@ jobs:
             quake.c-*.zip
             quake.c-*.tar.gz
 
+  # every level, saves, menus and damaged files, with memory checkers on
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with checkers
+        run: |
+          cmake -B build -DQUAKEC_SANITIZE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_DISABLE_FIND_PACKAGE_SDL2=ON
+          cmake --build build --parallel --target quake-headless quake-tests
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+      - uses: actions/cache@v4
+        with:
+          path: testdata
+          key: librequake-0.09-beta
+      - name: Get test data
+        run: python tests/get_data.py testdata
+      - name: Engine tests
+        run: python tests/run.py --exe build/quake-headless --data testdata
+
+  # frame rates appear in the run's summary page
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_SDL2=ON
+          cmake --build build --parallel --target quake-headless
+      - uses: actions/cache@v4
+        with:
+          path: testdata
+          key: librequake-0.09-beta
+      - name: Get test data
+        run: python tests/get_data.py testdata
+      - name: Benchmark
+        run: python tests/bench.py --exe build/quake-headless --data testdata
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, test, benchmark]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -100,4 +100,6 @@ void plat_make_dir(const char *path)
 #endif
 }
 
+#ifndef QUAKEC_NO_MAIN      /* the unit tests bring their own */
 int main(int argc, char **argv) { return quake_main(argc, argv); }
+#endif
