@@ -8,6 +8,7 @@
 #endif
 
 #include "platform.h"
+#include "icon.h"
 
 #define MAX_WORKERS 15
 
@@ -154,6 +155,12 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
     if (!window) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
+    }
+    SDL_Surface *icon = SDL_CreateRGBSurfaceFrom((void *)icon_pixels, ICON_SIZE, ICON_SIZE, 32, ICON_SIZE * 4,
+                                                 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000);
+    if (icon) {
+        SDL_SetWindowIcon(window, icon);
+        SDL_FreeSurface(icon);
     }
     SDL_SetWindowMinimumSize(window, 320, 200);
     if (gl) {
