@@ -20,7 +20,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release
+      - env:
+          VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+        run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release -DQUAKEC_VERSION="$VERSION"
       - run: cmake --build build --parallel
       - run: build/quake -version
       - name: Package

@@ -38,6 +38,7 @@ static const option_t options[] = {
     { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL },
     { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
     { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
+    { "Check for updates", "update_check", O_TOGGLE, 0, 1, 1, NULL },
 };
 
 static const struct { const char *command, *label; } actions[] = {
@@ -313,7 +314,10 @@ static void layout(int *top, int *height)
     case M_SINGLE: *top = y + 32; *height = 20; break;
     case M_LOAD:
     case M_SAVE: *top = y + 32; break;
-    case M_OPTIONS: *top = y + 10; break;
+    case M_OPTIONS:     /* the list moves up in a window too short for it */
+        *top = y + 10;
+        if (*top > ui.height - COUNTOF(options) * 8) *top = ui.height - COUNTOF(options) * 8;
+        break;
     case M_KEYS: *top = y + 48; break;
     default: *top = y;
     }
@@ -437,7 +441,7 @@ void menu_draw(void)
         break;
     case M_MULTI: message(y, "Network play is not", "part of this engine.", "Single player only."); break;
     case M_OPTIONS:
-        ui_draw_string((ui.width - 56) / 2, y, "OPTIONS");
+        if (top >= y + 8) ui_draw_string((ui.width - 56) / 2, y, "OPTIONS");
         for (i = 0; i < COUNTOF(options); i++) draw_option(x, top + i * 8, &options[i]);
         arrow(x + 208, top + cursor[page] * 8);
         break;

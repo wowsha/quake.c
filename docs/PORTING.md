@@ -16,6 +16,8 @@ Then fill in, in this order:
 3. `plat_audio_*`: a queue of 16-bit stereo frames, filled from the main thread.
 4. `plat_threads`, `plat_parallel`: optional; a plain loop is valid.
 5. `plat_gl_proc`, `plat_gl_swap`: optional, for the OpenGL 2.1 renderer.
+6. `plat_update_asset` and the `plat_run_*` functions: only for ports with downloads on the
+   releases page. Return NULL from `plat_update_asset` and the game never looks for updates.
 
 Data is read byte by byte as little-endian, so big-endian machines need no changes to
 loading.

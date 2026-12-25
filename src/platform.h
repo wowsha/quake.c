@@ -75,4 +75,13 @@ void plat_parallel(void (*fn)(int index, int count, void *ctx), void *ctx, int c
 bool plat_user_dir(char *out, size_t size);
 void plat_make_dir(const char *path);
 
+/* Self-update. A port without downloads of its own returns NULL from
+ * plat_update_asset() and may leave the rest returning false. */
+const char *plat_update_asset(void);        /* the release file for this system */
+bool plat_exe_path(char *out, size_t size); /* the running program */
+/* Starts a program found on the system (argv ends with NULL, no shell). */
+bool plat_run_start(const char *const *argv);
+int plat_run_poll(void);                    /* 0 still running, 1 succeeded, -1 failed */
+bool plat_replace_program(const char *fresh, const char *exe);
+
 #endif

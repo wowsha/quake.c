@@ -497,6 +497,7 @@ void ui_draw_frame(void)
     }
     if (host.dest == DEST_MENU) menu_draw();
     if (host.loading) centered_pic("gfx/loading.lmp");
+    update_draw();
     if (cvar_value("showfps")) {
         int corner = (int)cvar_value("showfps");    /* 1 2 top, 3 4 bottom */
         char text[32];

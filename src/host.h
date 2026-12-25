@@ -29,6 +29,11 @@ bool host_can_save(void);
 bool host_save_title(int slot, char *out, size_t size);
 void host_shutdown_game(void);
 
+/* update.c */
+void update_frame(void);
+bool update_key(int key);       /* true if the update question took the key */
+void update_draw(void);
+
 /* input.c */
 void input_init(void);
 void input_key(int key, bool down);

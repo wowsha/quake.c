@@ -35,6 +35,11 @@ void plat_get_size(int *w, int *h)
 
 void plat_set_vsync(bool on) {}
 void plat_set_title(const char *title) {}
+const char *plat_update_asset(void) { return NULL; }
+bool plat_exe_path(char *out, size_t size) { return false; }
+bool plat_run_start(const char *const *argv) { return false; }
+int plat_run_poll(void) { return -1; }
+bool plat_replace_program(const char *fresh, const char *exe) { return false; }
 void plat_present(const uint32_t *pixels, int w, int h) {}
 void *plat_gl_proc(const char *name) { return NULL; }
 void plat_gl_swap(void) {}

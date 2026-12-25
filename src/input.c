@@ -194,6 +194,7 @@ void input_key(int key, bool down)
         release(key);
         return;
     }
+    if (!repeat && update_key(key)) return;
 
     if (host.dest == DEST_MENU && menu_grabbing_key()) {
         if (!repeat) menu_key(key);

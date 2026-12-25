@@ -717,6 +717,8 @@ static void update_scene(float dt)
     snd_listener(view.origin, right, cl.world->leafs[bsp_leaf_at(cl.world, view.origin)].ambient, dt, cl.viewentity);
 }
 
+static bool has_arg(const char *flag);
+
 /* The title bar shows how the level is going. */
 static void update_title(void)
 {
@@ -769,6 +771,7 @@ static void host_frame(float dt)
     else if (sv.active && !pending) server_frame(dt);
     update_scene(dt);
     update_title();
+    if (!has_arg("-noupdate") && !has_arg("-frames")) update_frame();
 
     if (host.width >= 8 && host.height >= 8) {
         view_palette(palette_data, colormap_data, shades);
@@ -874,6 +877,7 @@ static void host_init(void)
     cmd_init();
     cvar_get("developer", "0", false);
     cvar_get("fps_max", "250", true);
+    cvar_get("update_check", "1", true);
     cvar_get("vid_vsync", "0", true);
     cvar_get("r_smooth", "1", true);
     cvar_get("r_smoothlight", "1", true);

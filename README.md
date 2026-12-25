@@ -39,3 +39,8 @@ On Linux and macOS `make` also works if SDL2 is installed.
 
 Pushing a tag such as `v0.1.0` makes GitHub Actions publish a release; a tag with a suffix, such as `v0.1.0-alpha`, is marked as a pre-release.
 Or open Actions, pick **release**, press **Run workflow** and type the tag.
+
+Downloaded releases check GitHub for a newer version at start and ask before
+installing it (this needs `curl` and `tar`, which Windows, macOS and most Linux
+systems have). Turn it off with **Check for updates** in Options or start the
+game with `-noupdate`. Builds you compile yourself never check.

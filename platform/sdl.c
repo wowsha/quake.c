@@ -1,10 +1,20 @@
 /* Linux, macOS, Windows and anything else SDL2 runs on. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#endif
 #include <SDL.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <windows.h>
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 #include "platform.h"
@@ -389,5 +399,116 @@ void plat_make_dir(const char *path)
     mkdir(path, 0755);
 #endif
 }
+
+const char *plat_update_asset(void)
+{
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+    return "quake.c-windows-x86_64.zip";
+#elif defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+    return "quake.c-linux-x86_64.tar.gz";
+#elif defined(__APPLE__) && defined(__aarch64__)
+    return "quake.c-macos-arm64.tar.gz";
+#else
+    return NULL;
+#endif
+}
+
+bool plat_exe_path(char *out, size_t size)
+{
+#ifdef _WIN32
+    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)size);
+    return n > 0 && n < size;
+#elif defined(__APPLE__)
+    uint32_t n = (uint32_t)size;
+    return _NSGetExecutablePath(out, &n) == 0;
+#elif defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", out, size - 1);
+    if (n <= 0 || (size_t)n >= size - 1) return false;
+    out[n] = 0;
+    return true;
+#else
+    return false;
+#endif
+}
+
+#ifdef _WIN32
+static HANDLE child;
+
+bool plat_run_start(const char *const *argv)
+{
+    char line[4096] = "", program[1400], system_dir[MAX_PATH];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    int i;
+    /* file names cannot hold quotes on Windows, so quoting each argument is enough */
+    for (i = 0; argv[i]; i++) {
+        q_strlcat(line, i ? " \"" : "\"", sizeof(line));
+        q_strlcat(line, argv[i], sizeof(line));
+        q_strlcat(line, "\"", sizeof(line));
+    }
+    /* curl and tar are the copies that ship with Windows, not whatever is on the path */
+    if (!strchr(argv[0], '/') && !strchr(argv[0], '\\') && GetSystemDirectoryA(system_dir, sizeof(system_dir)))
+        snprintf(program, sizeof(program), "%s\\%s.exe", system_dir, argv[0]);
+    else
+        q_strlcpy(program, argv[0], sizeof(program));
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    if (!CreateProcessA(program, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    child = pi.hProcess;
+    return true;
+}
+
+int plat_run_poll(void)
+{
+    DWORD code = 1;
+    if (!child) return -1;
+    if (WaitForSingleObject(child, 0) == WAIT_TIMEOUT) return 0;
+    GetExitCodeProcess(child, &code);
+    CloseHandle(child);
+    child = NULL;
+    return code == 0 ? 1 : -1;
+}
+
+bool plat_replace_program(const char *fresh, const char *exe)
+{
+    char old[1100];
+    /* a running program can't be overwritten here, but it can be renamed */
+    snprintf(old, sizeof(old), "%s.old", exe);
+    DeleteFileA(old);
+    if (!MoveFileA(exe, old)) return false;
+    if (MoveFileA(fresh, exe)) return true;
+    MoveFileA(old, exe);
+    return false;
+}
+#else
+static pid_t child = -1;
+
+bool plat_run_start(const char *const *argv)
+{
+    child = fork();
+    if (child == 0) {
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    return child > 0;
+}
+
+int plat_run_poll(void)
+{
+    int status = 0;
+    pid_t done;
+    if (child <= 0) return -1;
+    done = waitpid(child, &status, WNOHANG);
+    if (!done) return 0;
+    child = -1;
+    return done > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 1 : -1;
+}
+
+bool plat_replace_program(const char *fresh, const char *exe)
+{
+    return chmod(fresh, 0755) == 0 && rename(fresh, exe) == 0;
+}
+#endif
 
 int main(int argc, char **argv) { return quake_main(argc, argv); }
