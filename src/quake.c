@@ -717,6 +717,26 @@ static void update_scene(float dt)
     snd_listener(view.origin, right, cl.world->leafs[bsp_leaf_at(cl.world, view.origin)].ambient, dt, cl.viewentity);
 }
 
+/* The title bar shows how the level is going. */
+static void update_title(void)
+{
+    static char shown[256];
+    char title[256] = "quake.c", name[64];
+    if (cl_playing()) {
+        const char *s = cl.levelname;
+        int i = 0, seconds = (int)(cl.intermission ? cl.completed_at : cl.time);
+        /* level names may use the font's coloured upper half */
+        for (; *s && i < (int)sizeof(name) - 1; s++) name[i++] = (*s & 127) < ' ' ? ' ' : (char)(*s & 127);
+        name[i] = 0;
+        snprintf(title, sizeof(title), "quake.c - %s - Monsters %d/%d - Secrets %d/%d - Time %d:%02d", name,
+                 cl.stats[STAT_MONSTERS], cl.stats[STAT_TOTALMONSTERS], cl.stats[STAT_SECRETS],
+                 cl.stats[STAT_TOTALSECRETS], seconds / 60, seconds % 60);
+    }
+    if (!strcmp(title, shown)) return;
+    q_strlcpy(shown, title, sizeof(shown));
+    plat_set_title(title);
+}
+
 static void pump_audio(void)
 {
     static int16_t samples[2048 * 2];
@@ -748,6 +768,7 @@ static void host_frame(float dt)
     if (host.demo_playing) demo_frame(dt);
     else if (sv.active && !pending) server_frame(dt);
     update_scene(dt);
+    update_title();
 
     if (host.width >= 8 && host.height >= 8) {
         view_palette(palette_data, colormap_data, shades);

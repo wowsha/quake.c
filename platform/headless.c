@@ -34,6 +34,7 @@ void plat_get_size(int *w, int *h)
 }
 
 void plat_set_vsync(bool on) {}
+void plat_set_title(const char *title) {}
 void plat_present(const uint32_t *pixels, int w, int h) {}
 void *plat_gl_proc(const char *name) { return NULL; }
 void plat_gl_swap(void) {}

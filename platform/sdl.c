@@ -184,6 +184,11 @@ void plat_set_vsync(bool on)
 #endif
 }
 
+void plat_set_title(const char *title)
+{
+    if (window) SDL_SetWindowTitle(window, title);
+}
+
 void plat_get_size(int *width, int *height)
 {
     *width = *height = 0;
