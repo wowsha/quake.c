@@ -65,6 +65,11 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+        # the release may already exist, if the tag was made from the Releases page
         run: |
-          gh release create "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --generate-notes \
-            $([[ $GITHUB_REF_NAME == *-* ]] && echo --prerelease)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --generate-notes \
+              $([[ $GITHUB_REF_NAME == *-* ]] && echo --prerelease)
+          fi
