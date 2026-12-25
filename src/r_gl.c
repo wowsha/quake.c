@@ -26,6 +26,9 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_CW 0x0900
 #define GL_CULL_FACE 0x0B44
 #define GL_DEPTH_TEST 0x0B71
+#define GL_BLEND 0x0BE2
+#define GL_SRC_ALPHA 0x0302
+#define GL_ONE_MINUS_SRC_ALPHA 0x0303
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_DITHER 0x0BD0
 #define GL_UNPACK_ALIGNMENT 0x0CF5
@@ -108,7 +111,8 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, DeleteBuffers, (GLsizei, const GLuint *)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
     X(void, EnableVertexAttribArray, (GLuint)) \
-    X(void, DisableVertexAttribArray, (GLuint))
+    X(void, DisableVertexAttribArray, (GLuint)) \
+    X(void, BlendFunc, (GLenum, GLenum))
 
 #define DECLARE(ret, name, args) static ret (GLAPI *gl##name) args;
 GL_FUNCTIONS(DECLARE)
@@ -228,17 +232,12 @@ static const char *flat_vs =
     "attribute vec3 a_pos; attribute vec2 a_tex; uniform mat4 u_clip; varying vec2 v_tex;\n"
     "void main() { v_tex = a_tex; gl_Position = u_clip * vec4(a_pos, 1.0); }\n";
 
-/* 2D: u_mode 0 picture, 1 solid colour, 2 dimming pattern */
+/* 2D: u_mode 0 picture, 1 solid colour, 2 darkening */
 static const char *draw_fs =
     LOOKUP
     "uniform int u_mode; uniform float u_color, u_key; varying vec2 v_tex;\n"
     "void main() {\n"
-    "    if (u_mode == 2) {\n"
-    "        float x = mod(floor(gl_FragCoord.x), 4.0), y = mod(floor(gl_FragCoord.y), 2.0);\n"
-    "        if (abs(x - y * 2.0) < 0.5) discard;\n"
-    "        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n"
-    "        return;\n"
-    "    }\n"
+    "    if (u_mode == 2) { gl_FragColor = vec4(0.0, 0.0, 0.0, 0.375); return; }\n"
     "    float index = u_mode == 1 ? u_color : texture2D(u_tex, v_tex).r;\n"
     "    if (u_mode == 0 && abs(index * 255.0 - u_key) < 0.5) discard;\n"
     "    gl_FragColor = pal(index);\n"
@@ -948,8 +947,11 @@ static void gl_dim(int height)
 {
     flush_2d();
     use_draw(2);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     rect_quad(0, 0, (float)win_w, (float)height, 0, 0, 0, 0);
     batch_draw();
+    glDisable(GL_BLEND);
 }
 
 /* ---- the frame ------------------------------------------------------------ */

@@ -259,5 +259,8 @@ bool view_palette(const uint8_t *base, const uint8_t *colormap, uint32_t *out)
             }
             out[row * 256 + i] = 0xff000000u | rgb;
         }
+    /* 5/8 as bright, for the scene behind the menu */
+    for (i = 0; i < R_SHADE_ROWS * 256; i++)
+        out[R_SHADE_ROWS * 256 + i] = 0xff000000u | (((out[i] >> 1) & 0x7f7f7f) + ((out[i] >> 3) & 0x1f1f1f));
     return true;
 }

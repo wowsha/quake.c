@@ -41,6 +41,7 @@
  * the texture's brightness down to black; the last row is for unlit pixels. */
 #define R_UNLIT_ROW 64
 #define R_SHADE_ROWS 65
+#define R_TABLE_ROWS (R_SHADE_ROWS * 2)     /* the second half is the darkened copy */
 #define R_UNLIT (R_UNLIT_ROW << 8)
 
 #define COUNTOF(a) ((int)(sizeof(a) / sizeof((a)[0])))

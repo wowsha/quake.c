@@ -358,9 +358,16 @@ static void parse_update(msg_t *m, int bits)
     }
     /* monsters move in jumps; unless told otherwise, glide between them */
     e->stepping = !snap && (bits & U_NOLERP) && cvar_value("r_smooth") != 0;
+    /* straight up or down is a lift or a fall, not a footstep: move with it, no glide */
+    bool vertical = !snap && e->new_origin[0] == e->old_origin[0] && e->new_origin[1] == e->old_origin[1] &&
+                    e->new_origin[2] != e->old_origin[2];
+    if (vertical) {
+        e->stepping = false;
+        copy3(e->step_to, e->new_origin);
+    }
     if (e->stepping && !(e->step_to[0] || e->step_to[1] || e->step_to[2])) copy3(e->step_to, e->origin);
     if (snap) copy3(e->step_to, e->new_origin);
-    if (snap || ((bits & U_NOLERP) && !e->stepping)) {
+    if (snap || ((bits & U_NOLERP) && !e->stepping && !vertical)) {
         copy3(e->old_origin, e->new_origin);
         copy3(e->old_angles, e->new_angles);
         copy3(e->origin, e->new_origin);

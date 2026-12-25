@@ -425,7 +425,6 @@ void menu_draw(void)
         if (page == M_OPTIONS && input_held(K_MOUSE1)) slide_to(&options[dragging], mouse_at);
         else dragging = -1;
     }
-    host.render->dim(host.height);
     layout(&top, &height);
     switch (page) {
     case M_MAIN: big_list(x, y, "gfx/ttl_main.lmp", "gfx/mainmenu.lmp"); break;

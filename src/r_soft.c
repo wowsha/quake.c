@@ -30,7 +30,8 @@ enum { IT_POLY, IT_TRI, IT_PARTICLE };
 typedef struct {
     int type, first, count;     /* IT_POLY, IT_TRI: screen vertices */
     int surf;                   /* IT_POLY */
-    float zi[3], s[3], t[3], l[3];  /* IT_TRI */
+    float zi[3], s[3], t[3], l[3];  /* IT_TRI; s and t are divided by distance */
+    float bias;                     /* IT_TRI: depth added to zi */
     const uint8_t *tex;
     int tw, th;
     int x, y, size, color;      /* IT_PARTICLE */
@@ -879,9 +880,12 @@ static void alias_entity(entity_t *e, bool gun)
             for (k = 0; k < 3; k++) add_svert(t[k][0], t[k][1]);
             it->count = 3;
             affine(it->zi, t, bias + 1 / poly[at[0]].v[2], bias + 1 / poly[at[1]].v[2], bias + 1 / poly[at[2]].v[2], inv);
-            affine(it->s, t, poly[at[0]].v[3], poly[at[1]].v[3], poly[at[2]].v[3], inv);
-            affine(it->t, t, poly[at[0]].v[4], poly[at[1]].v[4], poly[at[2]].v[4], inv);
+            affine(it->s, t, poly[at[0]].v[3] / poly[at[0]].v[2], poly[at[1]].v[3] / poly[at[1]].v[2],
+                   poly[at[2]].v[3] / poly[at[2]].v[2], inv);
+            affine(it->t, t, poly[at[0]].v[4] / poly[at[0]].v[2], poly[at[1]].v[4] / poly[at[1]].v[2],
+                   poly[at[2]].v[4] / poly[at[2]].v[2], inv);
             affine(it->l, t, poly[at[0]].v[5], poly[at[1]].v[5], poly[at[2]].v[5], inv);
+            it->bias = bias;
             it->tex = skin;
             it->tw = a->skin_w;
             it->th = a->skin_h;
@@ -915,6 +919,14 @@ static void particles(void)
 
 /* ---- rasteriser ----------------------------------------------------------- */
 
+/* Texture position at a pixel, 16.16, from the values divided by distance. */
+static void skin_at(const item_t *it, float x, float y, float umax, float tmax, int *u, int *t)
+{
+    float dist = 65536 / (eval(it->zi, x, y) - it->bias);
+    *u = (int)clampf(eval(it->s, x, y) * dist, 0, umax);
+    *t = (int)clampf(eval(it->t, x, y) * dist, 0, tmax);
+}
+
 static void draw_triangle(const item_t *it, int lo, int hi)
 {
     const float (*v)[2] = (const float (*)[2])(sverts + it->first);
@@ -922,31 +934,39 @@ static void draw_triangle(const item_t *it, int lo, int hi)
     int y, y0, y1;
     row_range(v, 3, lo, hi, &y0, &y1);
     for (y = y0; y < y1; y++) {
-        int x0, x1, i, n, u, t, l, du, dt, dl;
-        float px, py, zi, e;
+        int x0, x1, i, n, run, u, t, l, dl;
+        float px, py, zi;
         uint16_t *out;
         float *z;
         if (!row_extent(v, 3, y, &x0, &x1)) continue;
         n = x1 - x0;
         px = (float)x0 + 0.5f;
         py = (float)y + 0.5f;
-        e = (float)(n - 1);
         zi = eval(it->zi, px, py);
-        u = (int)clampf(eval(it->s, px, py) * 65536, 0, umax);
-        t = (int)clampf(eval(it->t, px, py) * 65536, 0, tmax);
+        skin_at(it, px, py, umax, tmax, &u, &t);
         l = (int)clampf(eval(it->l, px, py) * 256, 0, 65280);
-        du = dt = dl = 0;
-        if (n > 1) {
-            du = ((int)clampf(eval(it->s, px + e, py) * 65536, 0, umax) - u) / (n - 1);
-            dt = ((int)clampf(eval(it->t, px + e, py) * 65536, 0, tmax) - t) / (n - 1);
-            dl = ((int)clampf(eval(it->l, px + e, py) * 256, 0, 65280) - l) / (n - 1);
-        }
+        dl = 0;
+        if (n > 1) dl = ((int)clampf(eval(it->l, px + (float)(n - 1), py) * 256, 0, 65280) - l) / (n - 1);
         out = dst + y * dst_stride + x0;
         z = zbuf + y * rw + x0;
-        for (i = 0; i < n; i++, u += du, t += dt, l += dl, zi += it->zi[0]) {
-            if (zi <= z[i]) continue;
-            z[i] = zi;
-            out[i] = (uint16_t)((((65280 - l) >> 2) & 0x3f00) | it->tex[(t >> 16) * it->tw + (u >> 16)]);
+        /* correct for perspective every 16 pixels, straight lines in between */
+        for (i = 0; i < n; i += run) {
+            int end_u = u, end_t = t, du = 0, dt = 0, j;
+            run = n - i > 16 ? 16 : n - i;
+            /* the last run stops on its last pixel so it never samples outside the triangle */
+            j = i + run < n ? run : run - 1;
+            if (j > 0) {
+                skin_at(it, px + (float)(i + j), py, umax, tmax, &end_u, &end_t);
+                du = (end_u - u) / j;
+                dt = (end_t - t) / j;
+            }
+            for (j = 0; j < run; j++, u += du, t += dt, l += dl, zi += it->zi[0]) {
+                if (zi <= z[i + j]) continue;
+                z[i + j] = zi;
+                out[i + j] = (uint16_t)((((65280 - l) >> 2) & 0x3f00) | it->tex[(t >> 16) * it->tw + (u >> 16)]);
+            }
+            u = end_u;
+            t = end_t;
         }
     }
 }
@@ -1146,7 +1166,7 @@ static void soft_dim(int height)
     if (height > fb_h) height = fb_h;
     for (y = 0; y < height; y++)
         for (x = 0; x < fb_w; x++)
-            if ((x & 3) != ((y & 1) << 1)) fb[y * fb_w + x] = R_UNLIT;
+            if (fb[y * fb_w + x] < R_SHADE_ROWS << 8) fb[y * fb_w + x] += R_SHADE_ROWS << 8;
 }
 
 static bool soft_init(void)

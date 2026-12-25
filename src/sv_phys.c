@@ -319,7 +319,9 @@ static void push_move(edict_t *pusher, float time)
             if (outside || !sv_is_stuck(e)) continue;
         }
 
-        if (type != MOVETYPE_WALK) EF(e, flags) = (float)((int)EF(e, flags) & ~FL_ONGROUND);
+        /* a rider on a lift stays standing on it; letting go would leave it falling after the floor */
+        if (type != MOVETYPE_WALK && !(riding && delta[0] == 0 && delta[1] == 0))
+            EF(e, flags) = (float)((int)EF(e, flags) & ~FL_ONGROUND);
         EVGET(e, origin, from);
         moved[num_moved].ent = e;
         copy3(moved[num_moved].from, from);

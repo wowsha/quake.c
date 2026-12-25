@@ -14,7 +14,7 @@ static int argc_saved;
 static char **argv_saved;
 
 static uint8_t *palette_data, *colormap_data;
-static uint32_t shades[R_SHADE_ROWS * 256];
+static uint32_t shades[R_TABLE_ROWS * 256];
 
 /* a level change waits one frame so that the loading sign can be seen */
 enum { LOAD_NONE, LOAD_NEW, LOAD_CHANGE, LOAD_RESTART, LOAD_SAVED };
