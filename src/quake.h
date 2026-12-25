@@ -16,7 +16,7 @@
 
 #define ENGINE_NAME "quake.c"
 #ifndef ENGINE_VERSION
-#define ENGINE_VERSION "0.1.0"
+#define ENGINE_VERSION "0.1.0-alpha"
 #endif
 
 #if defined(__GNUC__)

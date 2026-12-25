@@ -37,4 +37,4 @@ WASD moves, Space jumps, Ctrl or left click fires, **Shift walks** (you run by d
 
 On Linux and macOS `make` also works if SDL2 is installed.
 
-Pushing a tag such as `v0.1.0` makes GitHub Actions publish a release.
+Pushing a tag such as `v0.1.0` makes GitHub Actions publish a release; a tag with a suffix, such as `v0.1.0-alpha`, is marked as a pre-release.
