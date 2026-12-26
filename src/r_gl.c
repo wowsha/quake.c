@@ -946,13 +946,13 @@ static void gl_fill(int x, int y, int w, int h, int color)
     batch_draw();
 }
 
-static void gl_dim(int height)
+static void gl_dim(int x, int y, int w, int h)
 {
     flush_2d();
     use_draw(2);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    rect_quad(0, 0, (float)win_w, (float)height, 0, 0, 0, 0);
+    rect_quad((float)x, (float)y, (float)w, (float)h, 0, 0, 0, 0);
     batch_draw();
     glDisable(GL_BLEND);
 }

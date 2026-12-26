@@ -489,7 +489,7 @@ void ui_draw_frame(void)
     ui_begin();
     if (!playing && host.dest != DEST_CONSOLE) ui_stretch(0, 0, ui.width, ui.height, "gfx/conback.lmp");
     /* behind the menu only the scene darkens; the HUD and menu stay bright */
-    if (host.dest == DEST_MENU) host.render->dim(host.height);
+    if (host.dest == DEST_MENU) host.render->dim(0, 0, host.width, host.height);
     if (playing) draw_game();
 
     if (host.dest == DEST_CONSOLE) con_draw(playing ? ui.height / 2 : ui.height);

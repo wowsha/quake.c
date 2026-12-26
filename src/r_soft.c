@@ -1171,13 +1171,18 @@ static void soft_fill(int x, int y, int w, int h, int color)
     }
 }
 
-static void soft_dim(int height)
+static void soft_dim(int x, int y, int w, int h)
 {
-    int x, y;
-    if (height > fb_h) height = fb_h;
-    for (y = 0; y < height; y++)
-        for (x = 0; x < fb_w; x++)
-            if (fb[y * fb_w + x] < R_SHADE_ROWS << 8) fb[y * fb_w + x] += R_SHADE_ROWS << 8;
+    int i, row;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > fb_w) w = fb_w - x;
+    if (y + h > fb_h) h = fb_h - y;
+    for (row = y; row < y + h; row++) {
+        uint16_t *p = fb + row * fb_w + x;
+        for (i = 0; i < w; i++)
+            if (p[i] < R_SHADE_ROWS << 8) p[i] += R_SHADE_ROWS << 8;
+    }
 }
 
 static bool soft_init(void)

@@ -36,7 +36,7 @@ typedef struct {
      * index treated as transparent, or -1 for none. */
     void (*blit)(pic_t *p, int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh, int key);
     void (*fill)(int x, int y, int w, int h, int color);
-    void (*dim)(int height);    /* darkens the top `height` rows */
+    void (*dim)(int x, int y, int w, int h);    /* darkens a rectangle */
     void (*end_frame)(void);        /* finishes the image */
     void (*present)(void);          /* and shows it */
     /* Between the two: the image, top row first, 0xAARRGGBB. */
