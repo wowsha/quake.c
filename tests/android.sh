@@ -26,6 +26,18 @@ adb shell input tap $1 $2
 sleep 20
 adb exec-out screencap -p > android-shots/2-title.png
 adb shell pidof $app
+# the game must be drawing a picture: not a black screen, not an error box
+adb exec-out screencap > screen.raw
+python3 - <<'PY'
+raw = open('screen.raw', 'rb').read()
+body = raw[16:] if len(raw) % 4 == 0 else raw[12:]
+colours = {body[i:i + 3] for i in range(0, len(body) - 3, 4 * 101)}
+print("colours on screen:", len(colours))
+assert len(colours) > 60, "the screen is blank or nearly so"
+PY
+adb shell uiautomator dump /sdcard/ui.xml || true
+adb pull /sdcard/ui.xml . || true
+! grep 'android:id/message' ui.xml
 # a tap opens the menu
 adb shell input tap 1200 500
 sleep 3
