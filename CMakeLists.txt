@@ -30,8 +30,18 @@ endif()
 
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS src/*.c)
 
+# the Metal renderer is Objective-C
+if(APPLE)
+  enable_language(OBJC)
+  set_source_files_properties(src/r_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+
 function(quakec_target name platform_file)
   add_executable(${name} ${ENGINE_SOURCES} ${platform_file})
+  if(APPLE)
+    target_sources(${name} PRIVATE src/r_metal.m)
+    target_link_libraries(${name} PRIVATE "-framework Foundation" "-framework Metal" "-framework QuartzCore")
+  endif()
   target_include_directories(${name} PRIVATE src)
   if(MSVC)
     target_compile_definitions(${name} PRIVATE _CRT_SECURE_NO_WARNINGS)

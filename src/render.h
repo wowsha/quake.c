@@ -3,6 +3,7 @@
 #define RENDER_H
 
 #include "client.h"
+#include "platform.h"
 
 /* A 2D picture: palette indices, plus whatever the renderer caches for it. */
 typedef struct pic_s {
@@ -25,7 +26,7 @@ typedef struct {
 
 typedef struct {
     const char *name;
-    bool uses_gl;
+    int video;                  /* the kind of window it needs, VIDEO_ in platform.h */
     bool (*init)(void);
     void (*shutdown)(void);
     void (*new_map)(void);
@@ -46,6 +47,9 @@ typedef struct {
 
 extern const renderer_t soft_renderer;
 extern const renderer_t gl_renderer;
+#ifdef __APPLE__
+extern const renderer_t metal_renderer;
+#endif
 
 /* the game's 768-byte palette */
 extern const uint8_t *r_basepal;

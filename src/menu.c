@@ -3,6 +3,12 @@
 
 enum { M_NONE, M_MAIN, M_SINGLE, M_LOAD, M_SAVE, M_MULTI, M_OPTIONS, M_KEYS, M_VIDEO, M_HELP, M_QUIT, M_CONFIRM };
 
+#ifdef __ANDROID__
+#define GL_NAME "OpenGL ES"
+#else
+#define GL_NAME "OpenGL"
+#endif
+
 static int page, cursor[16], help_page, grabbing;
 static int mouse_at, mouse_row = -1, dragging = -1;
 static char slot_titles[SAVE_SLOTS][48];
@@ -131,7 +137,12 @@ static void adjust(const option_t *o, int dir)
         return;
     }
     if (!strcmp(o->cvar, "vid_renderer")) {
-        cvar_set("vid_renderer", strcmp(cvar_string("vid_renderer"), "gl") ? "gl" : "software");
+        const char *now = cvar_string("vid_renderer");
+#ifdef __APPLE__
+        cvar_set("vid_renderer", !strcmp(now, "software") ? "metal" : !strcmp(now, "metal") ? "gl" : "software");
+#else
+        cvar_set("vid_renderer", strcmp(now, "gl") ? "gl" : "software");
+#endif
         return;
     }
     if (!strcmp(o->cvar, "scr_hudstyle") || !strcmp(o->cvar, "r_smoothlight")) {
@@ -408,7 +419,8 @@ static void draw_option(int x, int y, const option_t *o)
     else if (!strcmp(o->cvar, "r_smoothlight"))
         q_strlcpy(value, cvar_value(o->cvar) ? "smooth" : "classic", sizeof(value));
     else if (!strcmp(o->cvar, "vid_renderer"))
-        q_strlcpy(value, strcmp(cvar_string("vid_renderer"), "gl") ? "software" : "OpenGL", sizeof(value));
+        q_strlcpy(value, !strcmp(cvar_string("vid_renderer"), "gl") ? GL_NAME :
+                         !strcmp(cvar_string("vid_renderer"), "metal") ? "Metal" : "software", sizeof(value));
     else if (!strcmp(o->cvar, "fps_max")) {
         int v = (int)cvar_value("fps_max");
         if (v) snprintf(value, sizeof(value), "%d", v);

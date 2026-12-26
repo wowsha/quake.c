@@ -19,9 +19,9 @@ bool plat_init(int argc, char **argv) { return true; }
 void plat_shutdown(void) {}
 void plat_error_box(const char *text) {}
 
-bool plat_set_video(int w, int h, bool fullscreen, bool gl)
+bool plat_set_video(int w, int h, bool fullscreen, int video)
 {
-    if (gl) return false;
+    if (video != VIDEO_SOFT) return false;
     width = w;
     height = h;
     return true;
@@ -43,6 +43,7 @@ bool plat_replace_program(const char *fresh, const char *exe) { return false; }
 void plat_present(const uint32_t *pixels, int w, int h) {}
 void *plat_gl_proc(const char *name) { return NULL; }
 void plat_gl_swap(void) {}
+void *plat_metal_layer(bool *vsync) { return NULL; }
 bool plat_poll(event_t *ev) { return false; }
 void plat_mouse_capture(bool on) {}
 

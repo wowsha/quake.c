@@ -2,7 +2,7 @@
 
 A Quake-compatible engine written from scratch in portable C99. MIT licence.
 
-- Software renderer (multithreaded) and OpenGL 2.1 renderer
+- Software renderer (multithreaded), and hardware renderers for OpenGL 2.1, OpenGL ES 3.0 (Android) and Metal (macOS)
 - Linux, macOS and Windows through SDL2; [porting guide](docs/PORTING.md) for anything else
 - Plays the shareware and registered game data (the remaster is not supported)
 - Modern or classic status display
@@ -22,7 +22,7 @@ WASD moves, Space jumps, Ctrl or left click fires, **Shift walks** (you run by d
 
 | Option | Meaning |
 | --- | --- |
-| `-gl` / `-soft` | choose the renderer (also in Options) |
+| `-gl` / `-soft` / `-metal` | choose the renderer (also in Options) |
 | `-width N -height N`, `-fullscreen`, `-window` | video mode |
 | `-basedir DIR` | the folder that holds `id1` |
 | `-game DIR`, `-hipnotic`, `-rogue` | add a mod or mission pack directory |
@@ -59,7 +59,8 @@ Full screen is under Options, on Alt+Enter, or `-fullscreen`.
 Install `quake.c-android.apk` from a release, open it and add your `pak0.pak`
 (the launcher has a button for that). Move with the left side of the screen,
 look around with the right; there are buttons for fire, jump, next weapon and
-the menu. It uses the software renderer.
+the menu. It draws with OpenGL ES; the software renderer can be picked in
+Options.
 
 To build it yourself, with the Android SDK installed:
 

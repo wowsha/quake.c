@@ -602,7 +602,7 @@ static void video_close(void)
 
 static bool video_open(const renderer_t *r, int w, int h, bool fullscreen)
 {
-    if (!plat_set_video(w, h, fullscreen, r->uses_gl)) return false;
+    if (!plat_set_video(w, h, fullscreen, r->video)) return false;
     if (!r->init()) {
         r->shutdown();
         return false;
@@ -626,12 +626,18 @@ static void check_video(void)
     video_close();
     w = clampi(w, 320, 16384);
     h = clampi(h, 200, 16384);
-    if (strcmp(want, "gl") || !video_open(&gl_renderer, w, h, fullscreen)) {
-        if (!strcmp(want, "gl")) {
-            con_printf("OpenGL isn't available; using the software renderer.\n");
-            cvar_set("vid_renderer", "software");
+    {
+        const renderer_t *chosen = !strcmp(want, "gl") ? &gl_renderer : &soft_renderer;
+#ifdef __APPLE__
+        if (!strcmp(want, "metal")) chosen = &metal_renderer;
+#endif
+        if (chosen == &soft_renderer || !video_open(chosen, w, h, fullscreen)) {
+            if (chosen != &soft_renderer) {
+                con_printf("%s isn't available; using the software renderer.\n", chosen->name);
+                cvar_set("vid_renderer", "software");
+            }
+            if (!video_open(&soft_renderer, w, h, fullscreen)) sys_error("couldn't open a window");
         }
-        if (!video_open(&soft_renderer, w, h, fullscreen)) sys_error("couldn't open a window");
     }
     q_strlcpy(video_renderer, cvar_string("vid_renderer"), sizeof(video_renderer));
     video_width = (int)cvar_value("vid_width");
@@ -901,7 +907,13 @@ static void host_init(void)
     cvar_get("vid_vsync", "0", true);
     cvar_get("r_smooth", "1", true);
     cvar_get("r_smoothlight", "1", true);
+#if defined(__APPLE__)
+    cvar_get("vid_renderer", "metal", true);
+#elif defined(__ANDROID__)
+    cvar_get("vid_renderer", "gl", true);
+#else
     cvar_get("vid_renderer", "software", true);
+#endif
     cvar_get("vid_width", "1280", true);
     cvar_get("vid_height", "720", true);
     cvar_get("vid_fullscreen", "0", true);
@@ -941,6 +953,7 @@ static void host_init(void)
     if (has_arg("-window")) cvar_set("vid_fullscreen", "0");
     if (has_arg("-fullscreen")) cvar_set("vid_fullscreen", "1");
     if (has_arg("-gl")) cvar_set("vid_renderer", "gl");
+    if (has_arg("-metal")) cvar_set("vid_renderer", "metal");
     if (has_arg("-soft")) cvar_set("vid_renderer", "software");
     check_video();
 }

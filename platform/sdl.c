@@ -18,14 +18,25 @@
 #endif
 
 #include "platform.h"
+#if defined(__ANDROID__) && !defined(QUAKEC_GLES)
+#define QUAKEC_GLES
+#endif
 #include "icon.h"
 
 #define MAX_WORKERS 15
+
+#ifdef __APPLE__
+#include <SDL_metal.h>
+#endif
 
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_GLContext context;
+#ifdef __APPLE__
+static SDL_MetalView metal_view;
+static bool metal_vsync;
+#endif
 static int texture_w, texture_h;
 static SDL_AudioDeviceID audio;
 
@@ -128,6 +139,10 @@ static void destroy_video(void)
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
     if (context) SDL_GL_DeleteContext(context);
+#ifdef __APPLE__
+    if (metal_view) SDL_Metal_DestroyView(metal_view);
+    metal_view = NULL;
+#endif
     if (window) SDL_DestroyWindow(window);
     texture = NULL;
     renderer = NULL;
@@ -155,22 +170,33 @@ void plat_error_box(const char *text)
 
 /* ---- video ---------------------------------------------------------------- */
 
-bool plat_set_video(int width, int height, bool fullscreen, bool gl)
+bool plat_set_video(int width, int height, bool fullscreen, int video)
 {
+    bool gl = video == VIDEO_GL;
     Uint32 flags = SDL_WINDOW_RESIZABLE;
     destroy_video();
 #ifdef __ANDROID__
-    if (gl) return false;       /* the OpenGL renderer needs desktop OpenGL */
     flags |= SDL_WINDOW_FULLSCREEN;
 #endif
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (gl) {
         flags |= SDL_WINDOW_OPENGL;
+#ifdef QUAKEC_GLES
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     }
+#ifdef __APPLE__
+    if (video == VIDEO_METAL) flags |= SDL_WINDOW_METAL;
+#else
+    if (video == VIDEO_METAL) return false;
+#endif
     window = SDL_CreateWindow(ENGINE_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (!window) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
@@ -190,6 +216,15 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
             destroy_video();
             return false;
         }
+#ifdef __APPLE__
+    } else if (video == VIDEO_METAL) {
+        metal_view = SDL_Metal_CreateView(window);
+        if (!metal_view) {
+            fprintf(stderr, "SDL: %s\n", SDL_GetError());
+            destroy_video();
+            return false;
+        }
+#endif
     } else {
         renderer = SDL_CreateRenderer(window, -1, 0);
         if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -205,6 +240,9 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
 
 void plat_set_vsync(bool on)
 {
+#ifdef __APPLE__
+    metal_vsync = on;
+#endif
     if (context) SDL_GL_SetSwapInterval(on ? 1 : 0);
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     else if (renderer) SDL_RenderSetVSync(renderer, on ? 1 : 0);
@@ -219,6 +257,12 @@ void plat_set_title(const char *title)
 void plat_get_size(int *width, int *height)
 {
     *width = *height = 0;
+#ifdef __APPLE__
+    if (metal_view) {
+        SDL_Metal_GetDrawableSize(window, width, height);
+        return;
+    }
+#endif
     if (context) SDL_GL_GetDrawableSize(window, width, height);
     else if (renderer) SDL_GetRendererOutputSize(renderer, width, height);
 }
@@ -240,7 +284,25 @@ void plat_present(const uint32_t *pixels, int width, int height)
 
 void *plat_gl_proc(const char *name) { return SDL_GL_GetProcAddress(name); }
 
-void plat_gl_swap(void) { SDL_GL_SwapWindow(window); }
+void plat_gl_swap(void)
+{
+#ifdef __ANDROID__
+    static bool said;       /* for the test on the emulator */
+    if (!said) SDL_Log("quake.c: drawing with OpenGL ES");
+    said = true;
+#endif
+    SDL_GL_SwapWindow(window);
+}
+
+void *plat_metal_layer(bool *vsync)
+{
+#ifdef __APPLE__
+    *vsync = metal_vsync;
+    return metal_view ? SDL_Metal_GetLayer(metal_view) : NULL;
+#else
+    return NULL;
+#endif
+}
 
 /* ---- input ---------------------------------------------------------------- */
 

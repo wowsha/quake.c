@@ -45,9 +45,14 @@ bool plat_init(int argc, char **argv);
 void plat_shutdown(void);
 void plat_error_box(const char *text);      /* may simply do nothing */
 
-/* Creates or changes the window. With `gl` set it must carry an OpenGL 2.1
- * (or compatible) context. Returns false if that cannot be had. */
-bool plat_set_video(int width, int height, bool fullscreen, bool gl);
+/* Creates or changes the window, for the kind of drawing asked for. Returns
+ * false if that cannot be had; a port only has to manage VIDEO_SOFT. */
+enum {
+    VIDEO_SOFT,         /* plat_present */
+    VIDEO_GL,           /* an OpenGL 2.1 context, OpenGL ES 3.0 on Android */
+    VIDEO_METAL         /* a CAMetalLayer (Apple) */
+};
+bool plat_set_video(int width, int height, bool fullscreen, int video);
 void plat_get_size(int *width, int *height);        /* framebuffer pixels */
 /* Wait for the display's refresh when showing a frame. Applies to the current window. */
 void plat_set_vsync(bool on);
@@ -58,6 +63,8 @@ void plat_present(const uint32_t *pixels, int width, int height);
 /* OpenGL path. */
 void *plat_gl_proc(const char *name);
 void plat_gl_swap(void);
+/* Metal path: the CAMetalLayer of the window, and whether to wait for refresh. */
+void *plat_metal_layer(bool *vsync);
 
 bool plat_poll(event_t *ev);
 void plat_mouse_capture(bool on);

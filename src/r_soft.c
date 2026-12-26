@@ -1256,6 +1256,6 @@ static bool soft_read_pixels(uint32_t *out, int width, int height)
 static void soft_free_pic(pic_t *p) { (void)p; }
 
 const renderer_t soft_renderer = {
-    "software", false, soft_init, soft_shutdown, soft_new_map, soft_begin_frame, soft_render_view,
+    "software", VIDEO_SOFT, soft_init, soft_shutdown, soft_new_map, soft_begin_frame, soft_render_view,
     soft_blit, soft_fill, soft_dim, soft_end_frame, soft_present, soft_read_pixels, soft_free_pic
 };

@@ -26,6 +26,8 @@ adb shell input tap $1 $2
 sleep 20
 adb exec-out screencap -p > android-shots/2-title.png
 adb shell pidof $app
+# drawn by the OpenGL ES renderer, not the software one it falls back to
+adb logcat -d | grep "quake.c: drawing with OpenGL ES"
 # the game must be drawing a picture: not a black screen, not an error box
 adb exec-out screencap > screen.raw
 python3 - <<'PY'

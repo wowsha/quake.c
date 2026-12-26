@@ -23,6 +23,11 @@ jobs:
         run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release -DQUAKEC_VERSION="$VERSION"
       - run: cmake --build build --parallel
       - run: build/quake -version
+      # the same view drawn by the software renderer and by Metal must look alike
+      - name: Test the Metal renderer
+        run: |
+          python3 tests/get_data.py testdata
+          python3 tests/renderers.py --exe build/quake --data testdata metal
       - name: Package
         run: |
           mkdir -p dist/quake.c/id1

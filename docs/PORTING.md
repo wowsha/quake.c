@@ -15,7 +15,10 @@ Then fill in, in this order:
 2. `plat_poll`, `plat_mouse_capture`: keys use lower-case ASCII and the `K_` names.
 3. `plat_audio_*`: a queue of 16-bit stereo frames, filled from the main thread.
 4. `plat_threads`, `plat_parallel`: optional; a plain loop is valid.
-5. `plat_gl_proc`, `plat_gl_swap`: optional, for the OpenGL 2.1 renderer.
+5. `plat_gl_proc`, `plat_gl_swap`: optional, for the OpenGL 2.1 renderer (build with
+   `-DQUAKEC_GLES` for an OpenGL ES 3.0 context instead). `plat_metal_layer`: optional,
+   for Metal. `plat_set_video` returns false for the kinds a port does not have. Another
+   graphics API is a new backend for `src/gpu.h`.
 6. `plat_update_asset` and the `plat_run_*` functions: only for ports with downloads on the
    releases page. Return NULL from `plat_update_asset` and the game never looks for updates.
 
