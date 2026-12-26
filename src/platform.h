@@ -23,6 +23,10 @@ typedef enum {
     EV_MOUSEPOS,    /* x, y in framebuffer pixels while not captured */
     EV_FOCUSLOST,
     EV_RESIZE,
+    EV_TOUCHDOWN,   /* key = finger number from 0, x, y in framebuffer pixels */
+    EV_TOUCHMOVE,
+    EV_TOUCHUP,
+    EV_SUSPEND,     /* the system may stop the program without warning from here */
     EV_QUIT
 } event_type_t;
 

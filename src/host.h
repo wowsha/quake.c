@@ -35,6 +35,15 @@ bool update_key(int key);       /* true if the update question took the key */
 void update_draw(void);
 int update_compare_versions(const char *a, const char *b);
 
+/* touch.c */
+void touch_down(int finger, float x, float y);      /* framebuffer pixels */
+void touch_move(int finger, float x, float y);
+void touch_up(int finger);
+void touch_reset(void);
+void touch_axes(float *forward, float *side);       /* the movement stick, -1..1 */
+void touch_draw(void);
+bool touch_active(void);                            /* a touch screen is in use */
+
 /* input.c */
 void input_init(void);
 void input_key(int key, bool down);
@@ -69,6 +78,7 @@ void menu_key(int key);
 void menu_mouse(int x, int y, bool click);  /* virtual units */
 void menu_draw(void);
 bool menu_grabbing_key(void);       /* waiting for a key to bind */
+bool menu_asking(void);             /* a yes or no question is up */
 
 /* ui.c: drawing in virtual units, one unit being `ui.scale` pixels */
 typedef struct { int scale, width, height; } ui_t;

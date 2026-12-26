@@ -692,10 +692,15 @@ static void poll_events(void)
             break;
         case EV_FOCUSLOST:
             focused = false;
+            touch_reset();
             input_clear();
             break;
         case EV_RESIZE: focused = true; break;
         case EV_QUIT: host.quit = true; break;
+        case EV_TOUCHDOWN: touch_down(ev.key, (float)ev.x, (float)ev.y); break;
+        case EV_TOUCHMOVE: touch_move(ev.key, (float)ev.x, (float)ev.y); break;
+        case EV_TOUCHUP: touch_up(ev.key); break;
+        case EV_SUSPEND: write_config(); break;
         }
         if (ev.type == EV_KEY && ev.down) focused = true;
     }

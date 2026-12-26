@@ -297,7 +297,10 @@ void input_command(usercmd_t *cmd, float dt)
     angles[PITCH] += turn * cvar_value("cl_pitchspeed") * (down_key - up_key);
     if (up_key || down_key) view_hold_pitch();
 
-    side += side_speed * (held(B_MOVERIGHT) - held(B_MOVELEFT));
+    float stick_forward, stick_side;
+    touch_axes(&stick_forward, &stick_side);
+    forward += (stick_forward > 0 ? fwd_speed : back_speed) * stick_forward;
+    side += side_speed * (stick_side + held(B_MOVERIGHT) - held(B_MOVELEFT));
     up += cvar_value("cl_upspeed") * (held(B_MOVEUP) - held(B_MOVEDOWN));
     if (run) {
         float k = cvar_value("cl_movespeedkey");

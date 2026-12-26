@@ -15,6 +15,7 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/ci.yml
+    secrets: inherit
     with:
       version: ${{ inputs.tag }}
 

@@ -102,6 +102,8 @@ void menu_toggle(void)
     else menu_open("main");
 }
 
+bool menu_asking(void) { return host.dest == DEST_MENU && (page == M_QUIT || page == M_CONFIRM); }
+
 static int item_count(void)
 {
     switch (page) {

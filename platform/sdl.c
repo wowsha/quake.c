@@ -107,6 +107,12 @@ void plat_parallel(void (*fn)(int, int, void *), void *ctx, int count)
 bool plat_init(int argc, char **argv)
 {
     SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "system");
+#ifdef __ANDROID__
+    /* fingers are reported as fingers, and the back button as a key */
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
@@ -153,6 +159,10 @@ bool plat_set_video(int width, int height, bool fullscreen, bool gl)
 {
     Uint32 flags = SDL_WINDOW_RESIZABLE;
     destroy_video();
+#ifdef __ANDROID__
+    if (gl) return false;       /* the OpenGL renderer needs desktop OpenGL */
+    flags |= SDL_WINDOW_FULLSCREEN;
+#endif
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (gl) {
         flags |= SDL_WINDOW_OPENGL;
@@ -241,7 +251,8 @@ static int key_of(const SDL_Keysym *k)
     switch (c) {
     case SDLK_RETURN:
     case SDLK_KP_ENTER: return K_ENTER;
-    case SDLK_ESCAPE: return K_ESCAPE;
+    case SDLK_ESCAPE:
+    case SDLK_AC_BACK: return K_ESCAPE;
     case SDLK_BACKSPACE: return K_BACKSPACE;
     case SDLK_TAB: return K_TAB;
     case SDLK_UP: return K_UPARROW;
@@ -290,11 +301,58 @@ static void mouse_position(int x, int y)
     queue[(queue_head + queue_len - 1) % 64].y = wh ? y * fh / wh : y;
 }
 
+static void touch(event_type_t type, int finger, float x, float y)
+{
+    if (queue_len == 64) return;
+    push(type, finger, false);
+    queue[(queue_head + queue_len - 1) % 64].x = (int)x;
+    queue[(queue_head + queue_len - 1) % 64].y = (int)y;
+}
+
+/* SDL's finger ids are arbitrary; the engine wants small numbers */
+static void finger(const SDL_TouchFingerEvent *t)
+{
+    static SDL_FingerID ids[8];
+    static bool down[8];
+    int i, w, h;
+    for (i = 0; i < 8; i++)
+        if (down[i] && ids[i] == t->fingerId) break;
+    if (t->type == SDL_FINGERDOWN && i == 8)
+        for (i = 0; i < 8 && down[i]; i++) {}
+    if (i == 8) return;
+    plat_get_size(&w, &h);
+    ids[i] = t->fingerId;
+    down[i] = t->type != SDL_FINGERUP;
+    touch(t->type == SDL_FINGERDOWN ? EV_TOUCHDOWN : t->type == SDL_FINGERUP ? EV_TOUCHUP : EV_TOUCHMOVE, i,
+          t->x * (float)w, t->y * (float)h);
+}
+
 static void translate(const SDL_Event *e)
 {
     static const int buttons[] = { 0, K_MOUSE1, K_MOUSE3, K_MOUSE2, K_MOUSE4, K_MOUSE5 };
     int k;
+    /* QUAKEC_TOUCH=1 makes the mouse act as a finger, to try the controls */
+    if (SDL_getenv("QUAKEC_TOUCH") && (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP ||
+                                       (e->type == SDL_MOUSEMOTION && e->motion.state))) {
+        int x = e->type == SDL_MOUSEMOTION ? e->motion.x : e->button.x;
+        int y = e->type == SDL_MOUSEMOTION ? e->motion.y : e->button.y;
+        touch(e->type == SDL_MOUSEBUTTONDOWN ? EV_TOUCHDOWN : e->type == SDL_MOUSEBUTTONUP ? EV_TOUCHUP
+                                                             : EV_TOUCHMOVE, 0, (float)x, (float)y);
+        return;
+    }
     switch (e->type) {
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP: finger(&e->tfinger); break;
+    case SDL_APP_WILLENTERBACKGROUND:
+        push(EV_FOCUSLOST, 0, false);
+        push(EV_SUSPEND, 0, false);
+        break;
+    case SDL_RENDER_TARGETS_RESET:
+    case SDL_RENDER_DEVICE_RESET:       /* Android can throw textures away */
+        if (texture) SDL_DestroyTexture(texture);
+        texture = NULL;
+        break;
     case SDL_QUIT: push(EV_QUIT, 0, false); break;
     case SDL_KEYDOWN:
     case SDL_KEYUP:
@@ -351,7 +409,10 @@ bool plat_poll(event_t *ev)
     return true;
 }
 
-void plat_mouse_capture(bool on) { SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE); }
+void plat_mouse_capture(bool on)
+{
+    SDL_SetRelativeMouseMode(on && !SDL_getenv("QUAKEC_TOUCH") ? SDL_TRUE : SDL_FALSE);
+}
 
 /* ---- time, audio and files ------------------------------------------------ */
 
@@ -511,4 +572,12 @@ bool plat_replace_program(const char *fresh, const char *exe)
 }
 #endif
 
-int main(int argc, char **argv) { return quake_main(argc, argv); }
+int main(int argc, char **argv)
+{
+#ifdef __ANDROID__
+    /* end the process: Android would otherwise run main again on leftover state */
+    exit(quake_main(argc, argv));
+#else
+    return quake_main(argc, argv);
+#endif
+}

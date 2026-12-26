@@ -1,0 +1,47 @@
+plugins { id 'com.android.application' }
+
+// -PquakecVersion=v1.2.3 makes a release build of that version
+def release = (findProperty('quakecVersion') ?: '').toString()
+def numbers = (release =~ /^v?(\d+)\.(\d+)\.(\d+)/)
+def code = numbers.find() ? numbers.group(1).toInteger() * 10000 + numbers.group(2).toInteger() * 100 + numbers.group(3).toInteger() : 1
+
+// A fixed key lets a new APK install over an old one. Without it the build
+// machine's throwaway debug key is used.
+def keystore = System.getenv('ANDROID_KEYSTORE')
+
+android {
+    namespace 'org.quakec.engine'
+    compileSdk 34
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        applicationId 'org.quakec.engine'
+        minSdk 21
+        targetSdk 34
+        versionCode Math.max(code, 1)
+        versionName release ? release.replaceFirst('^v', '') : 'dev'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        externalNativeBuild {
+            cmake {
+                arguments "-DQUAKEC_VERSION=${release}", '-DANDROID_STL=c++_static'
+                targets 'SDL2', 'main'
+            }
+        }
+    }
+    signingConfigs {
+        if (keystore) {
+            own {
+                storeFile file(keystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'quakec'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig keystore ? signingConfigs.own : signingConfigs.debug }
+    }
+    externalNativeBuild { cmake { path '../../CMakeLists.txt' } }
+    sourceSets { main { java.srcDirs += '../SDL/android-project/app/src/main/java' } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}

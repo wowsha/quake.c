@@ -55,6 +55,24 @@ the engine at the folder that holds `id1`:
 
 Full screen is under Options, on Alt+Enter, or `-fullscreen`.
 
+## Android
+
+Install `quake.c-android.apk` from a release, open it and add your `pak0.pak`
+(the launcher has a button for that). Move with the left side of the screen,
+look around with the right; there are buttons for fire, jump, next weapon and
+the menu. It uses the software renderer.
+
+To build it yourself, with the Android SDK installed:
+
+    android/get_sdl.sh
+    gradle -p android assembleRelease
+
+A phone only installs an update over an app signed with the same key. For that,
+make a keystore once (`keytool -genkeypair -keystore release.keystore -alias
+quakec -keyalg RSA -validity 10000`) and store it in the repository's Actions
+secrets as `ANDROID_KEYSTORE_BASE64` (the file, base64 encoded) and
+`ANDROID_KEYSTORE_PASSWORD`.
+
 ## Tests
 
 `make check` runs the unit tests and then the engine against

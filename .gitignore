@@ -5,3 +5,8 @@ build*/
 id1/
 testdata/
 __pycache__/
+android/SDL/
+android/**/build/
+android/**/.cxx/
+android/.gradle/
+*.apk

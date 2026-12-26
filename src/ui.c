@@ -449,7 +449,9 @@ static void draw_game(void)
     copy3(rd.origin, view.origin);
     copy3(rd.angles, view.angles);
     rd.fov = cvar_value("fov");
-    if (pixel < 1) pixel = (host.height + 600) / 1200;
+    /* automatic: full detail on a monitor; about 540 lines on a phone, which has
+     * small pixels and a slower processor */
+    if (pixel < 1) pixel = touch_active() ? (host.height + 270) / 540 : (host.height + 600) / 1200;
     rd.pixel_size = clampi(pixel, 1, 8);
     rd.time = cl.time;
     rd.underwater = cl.world->leafs[bsp_leaf_at(cl.world, view.origin)].contents <= CONTENTS_WATER;
@@ -497,6 +499,7 @@ void ui_draw_frame(void)
     }
     if (host.dest == DEST_MENU) menu_draw();
     if (host.loading) centered_pic("gfx/loading.lmp");
+    touch_draw();
     update_draw();
     if (cvar_value("showfps")) {
         int corner = (int)cvar_value("showfps");    /* 1 2 top, 3 4 bottom */

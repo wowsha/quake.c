@@ -44,6 +44,20 @@ function(quakec_target name platform_file)
   endif()
 endfunction()
 
+# Android: the app's Java side (android/) loads SDL and the engine as libraries
+if(ANDROID)
+  set(SDL_TEST OFF CACHE BOOL "" FORCE)
+  add_subdirectory(android/SDL SDL)
+  add_library(main SHARED ${ENGINE_SOURCES} platform/sdl.c)
+  target_include_directories(main PRIVATE src)
+  target_compile_options(main PRIVATE -O3 -Wall -Wextra -Wno-unused-parameter)
+  target_link_libraries(main PRIVATE SDL2 m)
+  # newer phones use 16 KB memory pages
+  target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)
+  target_link_options(SDL2 PRIVATE -Wl,-z,max-page-size=16384)
+  return()
+endif()
+
 quakec_target(quake-headless platform/headless.c)
 
 enable_testing()
