@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - env:
           VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
         run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release -DQUAKEC_VERSION="$VERSION"
@@ -31,7 +31,7 @@ jobs:
           cp build/quake README.md LICENSE dist/quake.c/
           echo "Put pak0.pak (and pak1.pak if you own the full game) in this folder." > dist/quake.c/id1/PUT_PAK_FILES_HERE.txt
           tar czf quake.c-macos-arm64.tar.gz -C dist quake.c
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: quake.c-macos-arm64
           path: quake.c-macos-arm64.tar.gz
