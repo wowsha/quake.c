@@ -37,8 +37,7 @@ WASD moves, Space jumps, Ctrl or left click fires, **Shift walks** (you run by d
 
 On Linux and macOS `make` also works if SDL2 is installed.
 
-Pushing a tag such as `v0.1.0` makes GitHub Actions publish a release; a tag with a suffix, such as `v0.1.0-alpha`, is marked as a pre-release.
-Or open Actions, pick **release**, press **Run workflow** and type the tag.
+To publish a release, open Actions, pick **release**, press **Run workflow** and type a tag such as `0.1.0`; a tag with a suffix, such as `0.1.0-alpha`, is marked as a pre-release.
 
 Downloaded releases check GitHub for a newer version at start and ask before
 installing it (this needs `curl` and `tar`, which Windows, macOS and most Linux

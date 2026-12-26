@@ -31,7 +31,7 @@ jobs:
       - name: Configure
         shell: bash
         env:
-          VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+          VERSION: ${{ inputs.version }}
         run: cmake -B build -DQUAKEC_FETCH_SDL=ON -DCMAKE_BUILD_TYPE=Release -DQUAKEC_VERSION="$VERSION"
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -127,7 +127,7 @@ jobs:
           gradle-version: 8.7
       - name: Build the APK
         env:
-          VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+          VERSION: ${{ inputs.version }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -182,24 +182,3 @@ jobs:
         with:
           name: android-screenshots
           path: android-shots
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, test, benchmark, android]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        # the release may already exist, if the tag was made from the Releases page
-        run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" quake.c-* --repo "$GITHUB_REPOSITORY" --generate-notes \
-              $([[ $GITHUB_REF_NAME == *-* ]] && echo --prerelease)
-          fi
