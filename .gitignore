@@ -10,3 +10,8 @@ android/**/build/
 android/**/.cxx/
 android/.gradle/
 *.apk
+
+# signing keys never belong in the repository
+*.keystore
+*.jks
+ANDROID_KEYSTORE*.txt

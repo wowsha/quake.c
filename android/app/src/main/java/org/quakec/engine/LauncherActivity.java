@@ -3,12 +3,14 @@ package org.quakec.engine;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
@@ -54,12 +56,25 @@ public class LauncherActivity extends Activity {
         column.addView(status);
         column.addView(play);
         column.addView(add);
+        CheckBox updates = new CheckBox(this);
+        updates.setText("Check for updates");
+        SharedPreferences settings = getPreferences(MODE_PRIVATE);
+        updates.setChecked(settings.getBoolean("update_check", true));
+        updates.setOnCheckedChangeListener((v, on) -> settings.edit().putBoolean("update_check", on).apply());
+        column.addView(updates, new LinearLayout.LayoutParams(-2, -2));
         setContentView(column);
         refresh("");
+        if (updates.isChecked())
+            Updater.check(this, busy -> play.setEnabled(!busy && haveGame()),
+                          text -> status.setText(text));
+    }
+
+    private boolean haveGame() {
+        return new File(gameDir(), "pak0.pak").exists();
     }
 
     private void refresh(String note) {
-        boolean ready = new File(gameDir(), "pak0.pak").exists();
+        boolean ready = haveGame();
         play.setEnabled(ready);
         status.setText(note + (ready ? "Ready to play."
                 : "Add pak0.pak from Quake (the free shareware works) or from LibreQuake."));

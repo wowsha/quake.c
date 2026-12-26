@@ -38,7 +38,9 @@ static const option_t options[] = {
     { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL },
     { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
     { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
+#ifndef __ANDROID__     /* there the launcher asks, and has the switch */
     { "Check for updates", "update_check", O_TOGGLE, 0, 1, 1, NULL },
+#endif
 };
 
 static const struct { const char *command, *label; } actions[] = {

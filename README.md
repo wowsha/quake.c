@@ -67,11 +67,21 @@ To build it yourself, with the Android SDK installed:
     android/get_sdl.sh
     gradle -p android assembleRelease
 
-A phone only installs an update over an app signed with the same key. For that,
-make a keystore once (`keytool -genkeypair -keystore release.keystore -alias
-quakec -keyalg RSA -validity 10000`) and store it in the repository's Actions
-secrets as `ANDROID_KEYSTORE_BASE64` (the file, base64 encoded) and
-`ANDROID_KEYSTORE_PASSWORD`.
+Released versions look for a newer release when the launcher opens, ask before
+downloading it and let Android install it. The launcher has a switch for this.
+Android asks once whether quake.c may install apps.
+
+### The signing key
+
+A phone only installs an update over an app signed with the same key, so
+releases are refused until the repository has one. Make it once:
+
+    sh tools/make_android_key.sh ~/quakec-key
+
+and add the two files it writes as repository secrets (Settings, Secrets and
+variables, Actions) under the files' names without `.txt`. Keep a private backup
+and never commit them: whoever has the key can sign updates, and if it is lost,
+installed copies cannot be updated.
 
 ## Tests
 

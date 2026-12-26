@@ -131,6 +131,13 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          javac -d "$RUNNER_TEMP/jt" android/app/src/main/java/org/quakec/engine/Versions.java tests/java/VersionsTest.java
+          java -cp "$RUNNER_TEMP/jt" org.quakec.engine.VersionsTest
+          # a release signed with a throwaway key could never be updated
+          if [ -n "$VERSION" ] && [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (see README) before releasing"
+            exit 1
+          fi
           android/get_sdl.sh
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
