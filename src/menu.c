@@ -1,7 +1,7 @@
 /* The menus. */
 #include "host.h"
 
-enum { M_NONE, M_MAIN, M_SINGLE, M_LOAD, M_SAVE, M_MULTI, M_OPTIONS, M_KEYS, M_VIDEO, M_HELP, M_QUIT, M_CONFIRM };
+enum { M_NONE, M_MAIN, M_SINGLE, M_LOAD, M_SAVE, M_MULTI, M_OPTIONS, M_KEYS, M_VIDEO, M_HELP, M_QUIT, M_CONFIRM, M_TOUCH };
 
 #ifdef __ANDROID__
 #define GL_NAME "OpenGL ES"
@@ -11,43 +11,58 @@ enum { M_NONE, M_MAIN, M_SINGLE, M_LOAD, M_SAVE, M_MULTI, M_OPTIONS, M_KEYS, M_V
 
 static int page, cursor[16], help_page, grabbing;
 static int mouse_at, mouse_row = -1, dragging = -1;
-static char slot_titles[SAVE_SLOTS][48];
+static char slot_titles[SAVE_SLOTS + 1][48];      /* the last is the autosave */
 
 typedef struct {
     const char *label, *cvar;
     enum { O_COMMAND, O_SLIDER, O_TOGGLE, O_CHOICE } kind;
     float min, max, step;
     const char *command;
+    enum { ON_ANY, ON_KEYS, ON_TOUCH } on;     /* which kind of controls it is for */
 } option_t;
 
 static const option_t options[] = {
-    { "Customize controls", NULL, O_COMMAND, 0, 0, 0, "menu_keys" },
-    { "Open the console", NULL, O_COMMAND, 0, 0, 0, "toggleconsole" },
-    { "Reset to defaults", NULL, O_COMMAND, 0, 0, 0, "resetconfig" },
-    { "Screen size", "viewsize", O_SLIDER, 30, 120, 10, NULL },
-    { "Brightness", "gamma", O_SLIDER, 1, 0.5f, -0.05f, NULL },
-    { "Mouse speed", "sensitivity", O_SLIDER, 1, 11, 0.5f, NULL },
-    { "Sound volume", "volume", O_SLIDER, 0, 1, 0.1f, NULL },
-    { "Field of view", "fov", O_SLIDER, 70, 120, 5, NULL },
-    { "Always run", "cl_alwaysrun", O_TOGGLE, 0, 1, 1, NULL },
-    { "Mouse look", "freelook", O_TOGGLE, 0, 1, 1, NULL },
-    { "Invert mouse", "m_pitch", O_CHOICE, 0, 0, 0, NULL },
-    { "Lookspring", "lookspring", O_TOGGLE, 0, 1, 1, NULL },
-    { "Lookstrafe", "lookstrafe", O_TOGGLE, 0, 1, 1, NULL },
-    { "HUD style", "scr_hudstyle", O_CHOICE, 0, 0, 0, NULL },
-    { "Crosshair", "crosshair", O_TOGGLE, 0, 1, 1, NULL },
-    { "Renderer", "vid_renderer", O_CHOICE, 0, 0, 0, NULL },
-    { "Full screen", "vid_fullscreen", O_TOGGLE, 0, 1, 1, NULL },
-    { "Max frame rate", "fps_max", O_CHOICE, 0, 0, 0, NULL },
-    { "Vertical sync", "vid_vsync", O_TOGGLE, 0, 1, 1, NULL },
-    { "Lighting", "r_smoothlight", O_CHOICE, 0, 0, 0, NULL },
-    { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL },
-    { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL },
-    { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL },
+    { "Customize controls", NULL, O_COMMAND, 0, 0, 0, "menu_keys", ON_KEYS },
+    { "Touch controls", NULL, O_COMMAND, 0, 0, 0, "menu_touch", ON_TOUCH },
+    { "Open the console", NULL, O_COMMAND, 0, 0, 0, "toggleconsole", ON_ANY },
+    { "Reset to defaults", NULL, O_COMMAND, 0, 0, 0, "resetconfig", ON_ANY },
+    { "Screen size", "viewsize", O_SLIDER, 30, 120, 10, NULL, ON_ANY },
+    { "Brightness", "gamma", O_SLIDER, 1, 0.5f, -0.05f, NULL, ON_ANY },
+    { "Mouse speed", "sensitivity", O_SLIDER, 1, 11, 0.5f, NULL, ON_KEYS },
+    { "Look speed", "sensitivity", O_SLIDER, 1, 11, 0.5f, NULL, ON_TOUCH },
+    { "Sound volume", "volume", O_SLIDER, 0, 1, 0.1f, NULL, ON_ANY },
+    { "Field of view", "fov", O_SLIDER, 70, 120, 5, NULL, ON_ANY },
+    { "Always run", "cl_alwaysrun", O_TOGGLE, 0, 1, 1, NULL, ON_ANY },
+    { "Mouse look", "freelook", O_TOGGLE, 0, 1, 1, NULL, ON_KEYS },
+    { "Invert mouse", "m_pitch", O_CHOICE, 0, 0, 0, NULL, ON_KEYS },
+    { "Invert look", "m_pitch", O_CHOICE, 0, 0, 0, NULL, ON_TOUCH },
+    { "Lookspring", "lookspring", O_TOGGLE, 0, 1, 1, NULL, ON_KEYS },
+    { "Lookstrafe", "lookstrafe", O_TOGGLE, 0, 1, 1, NULL, ON_KEYS },
+    { "Autosave", "autosave", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "HUD style", "scr_hudstyle", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "Crosshair", "crosshair", O_TOGGLE, 0, 1, 1, NULL, ON_ANY },
+    { "Renderer", "vid_renderer", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "Full screen", "vid_fullscreen", O_TOGGLE, 0, 1, 1, NULL, ON_KEYS },
+    { "Max frame rate", "fps_max", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "Vertical sync", "vid_vsync", O_TOGGLE, 0, 1, 1, NULL, ON_ANY },
+    { "Lighting", "r_smoothlight", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "Smooth animation", "r_smooth", O_TOGGLE, 0, 1, 1, NULL, ON_ANY },
+    { "FPS counter", "showfps", O_CHOICE, 0, 0, 0, NULL, ON_ANY },
+    { "Pixel size", "r_pixelsize", O_SLIDER, 0, 6, 1, NULL, ON_ANY },
 #ifndef __ANDROID__     /* there the launcher asks, and has the switch */
-    { "Check for updates", "update_check", O_TOGGLE, 0, 1, 1, NULL },
+    { "Check for updates", "update_check", O_TOGGLE, 0, 1, 1, NULL, ON_ANY },
 #endif
 };
+
+/* the options for the controls in use */
+static int shown[COUNTOF(options)], num_shown;
+
+static void list_options(void)
+{
+    int i, skip = touch_active() ? ON_KEYS : ON_TOUCH;
+    for (i = num_shown = 0; i < COUNTOF(options); i++)
+        if ((int)options[i].on != skip) shown[num_shown++] = i;
+}
 
 static const struct { const char *command, *label; } actions[] = {
     { "+attack", "Fire" }, { "impulse 10", "Next weapon" }, { "impulse 12", "Previous weapon" },
@@ -68,9 +83,14 @@ static void set_page(int p)
     page = p;
     grabbing = 0;
     if (p == M_LOAD || p == M_SAVE)
-        for (i = 0; i < SAVE_SLOTS; i++)
+        for (i = 0; i <= SAVE_SLOTS; i++)
             if (!host_save_title(i, slot_titles[i], sizeof(slot_titles[i])))
-                q_strlcpy(slot_titles[i], "--- UNUSED SLOT ---", sizeof(slot_titles[i]));
+                q_strlcpy(slot_titles[i], i < SAVE_SLOTS ? "--- UNUSED SLOT ---" : "--- NO AUTOSAVE YET ---",
+                          sizeof(slot_titles[i]));
+    if (p == M_OPTIONS) {
+        list_options();
+        if (cursor[p] >= num_shown) cursor[p] = 0;
+    }
 }
 
 static void enter(int p)
@@ -84,7 +104,7 @@ void menu_open(const char *name)
     static const struct { const char *name; int page; } pages[] = {
         { "main", M_MAIN }, { "singleplayer", M_SINGLE }, { "load", M_LOAD }, { "save", M_SAVE },
         { "multiplayer", M_MULTI }, { "options", M_OPTIONS }, { "keys", M_KEYS }, { "video", M_VIDEO },
-        { "quit", M_QUIT }, { "help", M_HELP },
+        { "quit", M_QUIT }, { "help", M_HELP }, { "touch", M_TOUCH },
     };
     int i, p = M_MAIN;
     for (i = 0; i < COUNTOF(pages); i++)
@@ -110,6 +130,8 @@ void menu_toggle(void)
     else menu_open("main");
 }
 
+bool menu_editing_touch(void) { return host.dest == DEST_MENU && page == M_TOUCH; }
+
 bool menu_asking(void) { return host.dest == DEST_MENU && (page == M_QUIT || page == M_CONFIRM); }
 
 static int item_count(void)
@@ -117,9 +139,9 @@ static int item_count(void)
     switch (page) {
     case M_MAIN: return 5;
     case M_SINGLE: return 3;
-    case M_LOAD:
+    case M_LOAD: return SAVE_SLOTS + 1;     /* and the autosave */
     case M_SAVE: return SAVE_SLOTS;
-    case M_OPTIONS: return COUNTOF(options);
+    case M_OPTIONS: return num_shown;
     case M_KEYS: return COUNTOF(actions);
     default: return 0;
     }
@@ -147,6 +169,14 @@ static void adjust(const option_t *o, int dir)
     }
     if (!strcmp(o->cvar, "scr_hudstyle") || !strcmp(o->cvar, "r_smoothlight")) {
         cvar_setf(o->cvar, cvar_value(o->cvar) ? 0 : 1);
+        return;
+    }
+    if (!strcmp(o->cvar, "autosave")) {
+        static const int minutes[] = { 0, 1, 2, 5, 10 };
+        int i, at = 2;
+        for (i = 0; i < 5; i++)
+            if (minutes[i] == (int)cvar_value("autosave")) at = i;
+        cvar_setf(o->cvar, (float)minutes[(at + dir + 5) % 5]);
         return;
     }
     if (!strcmp(o->cvar, "showfps")) {
@@ -206,15 +236,17 @@ static void select_item(void)
     case M_LOAD:
     case M_SAVE:
         if (page == M_LOAD && !host_save_title(at, line, sizeof(line))) return;
-        snprintf(line, sizeof(line), "%s s%d\n", page == M_LOAD ? "load" : "save", at);
+        if (at == SAVE_SLOTS) q_strlcpy(line, "load auto\n", sizeof(line));
+        else snprintf(line, sizeof(line), "%s s%d\n", page == M_LOAD ? "load" : "save", at);
         menu_close();
         cbuf_add(line);
         break;
     case M_OPTIONS: {
-        const option_t *o = &options[at];
+        const option_t *o = &options[shown[at]];
         if (o->kind == O_COMMAND) {
             if (strcmp(o->command, "resetconfig")) menu_close();
             if (!strcmp(o->command, "menu_keys")) menu_open("keys");
+            else if (!strcmp(o->command, "menu_touch")) menu_open("touch");
             else {
                 cbuf_add(o->command);
                 cbuf_add("\n");
@@ -236,10 +268,10 @@ static void click_item(void)
 {
     int at = cursor[page];
     if (mouse_row != at) return;        /* not on a row */
-    if (page == M_OPTIONS && is_bar(&options[at])) {
+    if (page == M_OPTIONS && is_bar(&options[shown[at]])) {
         if (mouse_at >= (ui.width - 320) / 2 + 208) {
-            dragging = at;
-            slide_to(&options[at], mouse_at);
+            dragging = shown[at];
+            slide_to(&options[shown[at]], mouse_at);
         }
         return;
     }
@@ -250,7 +282,7 @@ static void back(void)
 {
     if (page == M_MAIN) menu_close();
     else if (page == M_LOAD || page == M_SAVE || page == M_CONFIRM) enter(M_SINGLE);
-    else if (page == M_KEYS) enter(M_OPTIONS);
+    else if (page == M_KEYS || page == M_TOUCH) enter(M_OPTIONS);
     else enter(M_MAIN);
 }
 
@@ -301,10 +333,10 @@ void menu_key(int key)
         sound("misc/menu1.wav");
         break;
     case K_LEFTARROW:
-        if (page == M_OPTIONS) adjust(&options[cursor[page]], -1);
+        if (page == M_OPTIONS) adjust(&options[shown[cursor[page]]], -1);
         break;
     case K_RIGHTARROW:
-        if (page == M_OPTIONS) adjust(&options[cursor[page]], 1);
+        if (page == M_OPTIONS) adjust(&options[shown[cursor[page]]], 1);
         break;
     case K_ENTER: select_item(); break;
     case K_MOUSE1: click_item(); break;
@@ -331,7 +363,7 @@ static void layout(int *top, int *height)
     case M_SAVE: *top = y + 32; break;
     case M_OPTIONS:     /* the list moves up in a window too short for it */
         *top = y + 10;
-        if (*top > ui.height - COUNTOF(options) * 8) *top = ui.height - COUNTOF(options) * 8;
+        if (*top > ui.height - num_shown * 8) *top = ui.height - num_shown * 8;
         break;
     case M_KEYS: *top = y + 48; break;
     default: *top = y;
@@ -425,6 +457,10 @@ static void draw_option(int x, int y, const option_t *o)
         int v = (int)cvar_value("fps_max");
         if (v) snprintf(value, sizeof(value), "%d", v);
         else q_strlcpy(value, "no limit", sizeof(value));
+    } else if (!strcmp(o->cvar, "autosave")) {
+        int v = (int)cvar_value("autosave");
+        if (v) snprintf(value, sizeof(value), "%d min", v);
+        else q_strlcpy(value, "off", sizeof(value));
     } else if (!strcmp(o->cvar, "showfps")) {
         static const char *where[5] = { "off", "top left", "top right", "bottom left", "bottom right" };
         q_strlcpy(value, where[clampi((int)cvar_value("showfps"), 0, 4)], sizeof(value));
@@ -453,12 +489,13 @@ void menu_draw(void)
     case M_SAVE:
         title(y, page == M_LOAD ? "gfx/p_load.lmp" : "gfx/p_save.lmp");
         for (i = 0; i < SAVE_SLOTS; i++) ui_draw_string(x + 16, top + i * 8, slot_titles[i]);
+        if (page == M_LOAD) ui_draw_alt(x + 16, top + SAVE_SLOTS * 8, slot_titles[SAVE_SLOTS]);
         arrow(x + 8, top + cursor[page] * 8);
         break;
     case M_MULTI: message(y, "Network play is not", "part of this engine.", "Single player only."); break;
     case M_OPTIONS:
         if (top >= y + 8) ui_draw_string((ui.width - 56) / 2, y, "OPTIONS");
-        for (i = 0; i < COUNTOF(options); i++) draw_option(x, top + i * 8, &options[i]);
+        for (i = 0; i < num_shown; i++) draw_option(x, top + i * 8, &options[shown[i]]);
         arrow(x + 208, top + cursor[page] * 8);
         break;
     case M_KEYS:
@@ -501,7 +538,7 @@ static void cmd_togglemenu(int argc, char **argv) { menu_toggle(); }
 void menu_init(void)
 {
     static const char *names[] = { "menu_main", "menu_singleplayer", "menu_load", "menu_save", "menu_multiplayer",
-                                   "menu_options", "menu_keys", "menu_video", "menu_quit", "help" };
+                                   "menu_options", "menu_keys", "menu_video", "menu_quit", "help", "menu_touch" };
     int i;
     for (i = 0; i < COUNTOF(names); i++) cmd_add(names[i], cmd_menu);
     cmd_add("togglemenu", cmd_togglemenu);

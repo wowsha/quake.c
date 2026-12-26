@@ -79,6 +79,7 @@ void menu_mouse(int x, int y, bool click);  /* virtual units */
 void menu_draw(void);
 bool menu_grabbing_key(void);       /* waiting for a key to bind */
 bool menu_asking(void);             /* a yes or no question is up */
+bool menu_editing_touch(void);      /* the touch controls are being moved around */
 
 /* ui.c: drawing in virtual units, one unit being `ui.scale` pixels */
 typedef struct { int scale, width, height; } ui_t;

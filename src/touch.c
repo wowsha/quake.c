@@ -4,7 +4,7 @@
  * there are buttons for fire, jump, next weapon and the menu. */
 #include "host.h"
 
-enum { R_NONE, R_STICK, R_LOOK, R_FIRE, R_JUMP, R_MENU_DRAG };
+enum { R_NONE, R_STICK, R_LOOK, R_FIRE, R_JUMP, R_MENU_DRAG, R_EDIT };
 
 typedef struct { int role; float x, y, start_x, start_y; } finger_t;
 
@@ -12,24 +12,76 @@ typedef struct { int role; float x, y, start_x, start_y; } finger_t;
 static finger_t fingers[MAX_FINGERS];
 static bool used;                   /* a finger has been seen: draw the controls */
 
-bool touch_active(void) { return used; }
+bool touch_active(void)
+{
+#ifdef __ANDROID__
+    return true;
+#else
+    return used;
+#endif
+}
+
+static void tap_key(int key)
+{
+    input_key(key, true);
+    input_key(key, false);
+}
 
 /* buttons, in interface units */
 typedef struct { int x, y, half; } button_t;    /* a circle's centre and radius */
-enum { B_FIRE, B_JUMP, B_WEAPON, B_MENU, B_BACK, B_YES, B_NO };
+enum { B_FIRE, B_JUMP, B_WEAPON, B_MENU, B_BACK, B_YES, B_NO, B_STICK, B_SMALLER, B_BIGGER, B_RESET, B_DONE };
+
+/* The ones the player can move and size; each keeps "x y size" in a setting,
+ * x and y as parts of the screen's width and height. */
+static const struct { int button; const char *cvar; } movable[] = {
+    { B_FIRE, "touch_fire" }, { B_JUMP, "touch_jump" }, { B_WEAPON, "touch_weapon" },
+    { B_MENU, "touch_menu" }, { B_STICK, "touch_stick" },
+};
+static int chosen = -1;                 /* in the editor, an index into movable */
+static float grab_x, grab_y;            /* where on the button the finger holds it */
+
+static const char *setting_of(int which)
+{
+    int i;
+    for (i = 0; i < COUNTOF(movable); i++)
+        if (movable[i].button == which) return movable[i].cvar;
+    return NULL;
+}
+
+/* how big the player made a button, 1 being as designed */
+static float size_of(int which, float *x, float *y)
+{
+    const char *name = setting_of(which);
+    float fx, fy, size;
+    if (!name || sscanf(cvar_string(name), "%f %f %f", &fx, &fy, &size) != 3) return 1;
+    if (x) *x = fx * (float)ui.width;
+    if (y) *y = fy * (float)ui.height;
+    return clampf(size, 0.5f, 2);
+}
 
 static button_t button(int which)
 {
-    int w = ui.width, h = ui.height;
+    int w = ui.width, h = ui.height, stick = h * 12 / 100;
+    button_t b;
+    float x, y, size;
     switch (which) {
-    case B_FIRE: return (button_t){ w - 40, h - 88, 26 };
-    case B_JUMP: return (button_t){ w - 100, h - 56, 20 };
-    case B_WEAPON: return (button_t){ w - 36, h - 146, 18 };
-    case B_MENU: return (button_t){ w - 24, 20, 16 };
+    case B_FIRE: b = (button_t){ w - 40, h - 88, 26 }; break;
+    case B_JUMP: b = (button_t){ w - 100, h - 56, 20 }; break;
+    case B_WEAPON: b = (button_t){ w - 36, h - 146, 18 }; break;
+    case B_MENU: b = (button_t){ w - 24, 20, 16 }; break;
     case B_BACK: return (button_t){ 24, 20, 18 };
     case B_YES: return (button_t){ w / 2 - 48, h - 32, 22 };
-    default: return (button_t){ w / 2 + 48, h - 32, 22 };
+    case B_NO: return (button_t){ w / 2 + 48, h - 32, 22 };
+    case B_STICK: b = (button_t){ stick + 24, h - stick - 48, stick }; break;
+    default: return (button_t){ w / 2 + (which - B_SMALLER) * 44 - 66, 52, 16 };    /* the editor's row */
     }
+    x = (float)b.x;
+    y = (float)b.y;
+    size = size_of(which, &x, &y);
+    b.half = (int)((float)b.half * size + 0.5f);
+    b.x = clampi((int)(x + 0.5f), b.half, w - b.half);
+    b.y = clampi((int)(y + 0.5f), b.half, h - b.half);
+    return b;
 }
 
 static bool hit(int which, float x, float y)
@@ -39,11 +91,53 @@ static bool hit(int which, float x, float y)
     return fabsf(ux - (float)b.x) <= (float)b.half && fabsf(uy - (float)b.y) <= (float)b.half;
 }
 
-static void tap_key(int key)
+/* ---- the layout editor ---------------------------------------------------- */
+
+static void place(int index, float x, float y, float size)
 {
-    input_key(key, true);
-    input_key(key, false);
+    char text[64];
+    if (ui.width < 1 || ui.height < 1) return;
+    snprintf(text, sizeof(text), "%.4f %.4f %.2f", clampf(x / (float)ui.width, 0, 1),
+             clampf(y / (float)ui.height, 0, 1), clampf(size, 0.5f, 2));
+    cvar_set(movable[index].cvar, text);
 }
+
+static void edit_press(finger_t *f)
+{
+    int i;
+    if (hit(B_DONE, f->x, f->y)) {
+        chosen = -1;
+        tap_key(K_ESCAPE);
+    } else if (hit(B_RESET, f->x, f->y)) {
+        for (i = 0; i < COUNTOF(movable); i++) cvar_set(movable[i].cvar, "");
+        chosen = -1;
+    } else if (hit(B_SMALLER, f->x, f->y) || hit(B_BIGGER, f->x, f->y)) {
+        if (chosen >= 0) {
+            button_t b = button(movable[chosen].button);
+            float size = size_of(movable[chosen].button, NULL, NULL);
+            place(chosen, (float)b.x, (float)b.y, size + (hit(B_BIGGER, f->x, f->y) ? 0.1f : -0.1f));
+        }
+    } else {
+        /* the stick is last in the list, so buttons lying on it can be picked */
+        for (i = 0; i < COUNTOF(movable) && !hit(movable[i].button, f->x, f->y); i++) {}
+        if (i < COUNTOF(movable)) {
+            button_t b = button(movable[i].button);
+            chosen = i;
+            grab_x = f->x / (float)ui.scale - (float)b.x;
+            grab_y = f->y / (float)ui.scale - (float)b.y;
+            f->role = R_EDIT;
+        }
+    }
+}
+
+static void edit_drag(const finger_t *f)
+{
+    float x = f->x / (float)ui.scale - grab_x, y = f->y / (float)ui.scale - grab_y;
+    /* a tap that barely moves only picks the button */
+    if (chosen < 0 || fabsf(f->x - f->start_x) + fabsf(f->y - f->start_y) < (float)ui.scale * 3) return;
+    place(chosen, x, y, size_of(movable[chosen].button, NULL, NULL));
+}
+
 
 static bool in_game(void) { return host.dest == DEST_GAME && cl_playing() && !host.demo_playing; }
 
@@ -53,6 +147,10 @@ static void press(finger_t *f)
     f->role = R_NONE;
     if (host.dest == DEST_CONSOLE) {
         if (hit(B_BACK, f->x, f->y)) tap_key(K_ESCAPE);
+        return;
+    }
+    if (host.dest == DEST_MENU && menu_editing_touch()) {
+        edit_press(f);
         return;
     }
     if (host.dest == DEST_MENU) {
@@ -81,7 +179,9 @@ static void press(finger_t *f)
     } else if (hit(B_WEAPON, f->x, f->y)) {
         cbuf_add("impulse 10\n");
     } else {
-        f->role = f->x < (float)host.width * 0.4f ? R_STICK : R_LOOK;
+        /* the stick's half of the screen is the one it was put on */
+        bool left = button(B_STICK).x < ui.width / 2;
+        f->role = (left ? f->x < (float)host.width * 0.4f : f->x > (float)host.width * 0.6f) ? R_STICK : R_LOOK;
         for (i = 0; i < MAX_FINGERS; i++)       /* one stick only */
             if (&fingers[i] != f && fingers[i].role == R_STICK && f->role == R_STICK) f->role = R_LOOK;
     }
@@ -121,6 +221,7 @@ void touch_move(int finger, float x, float y)
     }
     f->x = x;
     f->y = y;
+    if (f->role == R_EDIT) edit_drag(f);
 }
 
 void touch_up(int finger)
@@ -137,7 +238,7 @@ void touch_reset(void)
 /* -1..1 each way, from the movement stick */
 void touch_axes(float *forward, float *side)
 {
-    float radius = (float)host.height * 0.12f;
+    float radius = (float)host.height * 0.12f * size_of(B_STICK, NULL, NULL);
     int i;
     *forward = *side = 0;
     if (radius <= 0) return;
@@ -191,10 +292,21 @@ static const shape_t icon_no[] = {
     { 17, 2, { { -32, -32 }, { 32, 32 } } }, { 17, 2, { { 32, -32 }, { -32, 32 } } },
 };
 
+static const shape_t icon_smaller[] = { { 17, 2, { { -42, 0 }, { 42, 0 } } } };
+static const shape_t icon_bigger[] = {
+    { 17, 2, { { -42, 0 }, { 42, 0 } } }, { 17, 2, { { 0, -42 }, { 0, 42 } } },
+};
+static const shape_t icon_reset[] = {      /* an arrow going back round */
+    { 13, 5, { { -34, -24 }, { 6, -40 }, { 38, -14 }, { 38, 20 }, { 16, 40 } } },
+    { 13, 3, { { 16, 40 }, { -14, 42 }, { -34, 26 } } },
+    { 0, 3, { { -52, -14 }, { -20, -52 }, { -12, -10 } } },
+};
+
 #define ICON(a) { a, COUNTOF(a) }
 static const struct { const shape_t *shapes; int count; } icons[] = {   /* in button order */
     ICON(icon_fire), ICON(icon_jump), ICON(icon_weapon), ICON(icon_menu),
-    ICON(icon_back), ICON(icon_yes), ICON(icon_no),
+    ICON(icon_back), ICON(icon_yes), ICON(icon_no), { NULL, 0 }, ICON(icon_smaller), ICON(icon_bigger),
+    ICON(icon_reset), ICON(icon_yes),
 };
 
 /* palette entries */
@@ -294,7 +406,9 @@ static void draw_button(int which)
 /* the movement stick: where the thumb went down, or where to put it */
 static void draw_stick(void)
 {
-    int i, r = (int)((float)host.height * 0.12f), x = r + ui.scale * 24, y = host.height - r - ui.scale * 48;
+    button_t home = button(B_STICK);
+    int i, r = (int)((float)host.height * 0.12f * size_of(B_STICK, NULL, NULL)), x = home.x * ui.scale,
+        y = home.y * ui.scale;
     const finger_t *held = NULL;
     for (i = 0; i < MAX_FINGERS; i++)
         if (fingers[i].role == R_STICK) held = &fingers[i];
@@ -318,7 +432,17 @@ void touch_draw(void)
 {
     int i;
     if (!used) return;
-    if (host.dest == DEST_MENU) {
+    if (host.dest == DEST_MENU && menu_editing_touch()) {
+        static const char *const help[2] = { "Drag a button to move it.", "Pick one, then - or + to size it." };
+        for (i = 0; i < 2; i++) ui_draw_string((ui.width - (int)strlen(help[i]) * 8) / 2, 8 + i * 10, help[i]);
+        draw_stick();
+        for (i = B_FIRE; i <= B_MENU; i++) draw_button(i);
+        if (chosen >= 0) {
+            button_t b = button(movable[chosen].button);
+            ring(b.x * ui.scale, b.y * ui.scale, (b.half + 3) * ui.scale, ui.scale * 2, ACCENT);
+        }
+        for (i = B_SMALLER; i <= B_DONE; i++) draw_button(i);
+    } else if (host.dest == DEST_MENU) {
         draw_button(B_BACK);
         if (menu_asking()) {
             draw_button(B_YES);

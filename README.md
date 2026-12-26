@@ -54,12 +54,19 @@ the engine at the folder that holds `id1`:
 
 Full screen is under Options, on Alt+Enter, or `-fullscreen`.
 
+## Saving
+
+Besides the save slots, the game saves on its own when a level starts and every
+two minutes of play after that, at moments that are safe to come back to. It is
+the last row of the Load menu (`load auto` in the console). **Autosave** in
+Options changes how often, or turns it off.
+
 ## Android
 
 Install `quake.c-android.apk` from a release, open it and add your `pak0.pak`
 (the launcher has a button for that). Move with the left side of the screen,
 look around with the right; there are buttons for fire, jump, next weapon and
-the menu. It draws with OpenGL ES; the software renderer can be picked in
+the menu. Move and size them under Options, **Touch controls**. It draws with OpenGL ES; the software renderer can be picked in
 Options.
 
 To build it yourself, with the Android SDK installed:

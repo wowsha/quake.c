@@ -81,6 +81,15 @@ check("saves a game", code == 0 and len(saved) == 1, out)
 code, out = e.run("+load", "slot", *waits(20), "+save", "again", *waits(5), frames=80)
 check("loads it again", code == 0 and "Error:" not in out and len(list(e.home.rglob("again.sav"))) == 1, out)
 
+e = engine("autosave")
+code, out = e.run("+map", "start", *waits(60), frames=90)
+check("autosaves a new level", code == 0 and len(list(e.home.rglob("auto.sav"))) == 1, out)
+code, out = e.run("+load", "auto", *waits(20), "+save", "from-auto", *waits(5), frames=80)
+check("loads the autosave", code == 0 and len(list(e.home.rglob("from-auto.sav"))) == 1, out)
+e = engine("autosave-off")
+code, out = e.run("+autosave", "0", "+map", "start", *waits(60), frames=90)
+check("leaves autosaving off when told", code == 0 and not list(e.home.rglob("auto.sav")), out)
+
 e = engine("cheats")
 code, out = e.run("+map", "start", *waits(10), "+god", "+noclip", "+give", "7", "+give", "h", "200",
                   *waits(10), "+kill", *waits(30), "+restart", *waits(10), "+changelevel", maps[-1], *waits(10),
@@ -95,7 +104,7 @@ check("remembers settings", code == 0 and '"105"' in text and "scr_hudstyle" in 
 
 code, out = engine("menus").run(
     "+map", "start", *waits(10), "+togglemenu", *waits(3), "+menu_options", *waits(3), "+menu_keys",
-    *waits(3), "+menu_load", *waits(3), "+menu_save", *waits(3), "+menu_quit", *waits(3),
+    *waits(3), "+menu_load", *waits(3), "+menu_save", *waits(3), "+menu_touch", *waits(3), "+menu_quit", *waits(3),
     "+toggleconsole", *waits(3), frames=80)
 check("menus and console draw", code == 0 and "Error:" not in out, out)
 

@@ -38,6 +38,13 @@ static int video_width, video_height;
 static int vsync_applied = -1;
 static bool video_fullscreen, video_ready, audio_open, captured, focused = true;
 
+static struct {
+    bool level_start;           /* save as soon as the new level is playable */
+    double since;               /* seconds of play since the last autosave */
+    double calm;                /* seconds since the player was last hurt */
+    int health;
+} autosave;
+
 static char screenshot_name[1024];
 static bool screenshot_wanted;
 
@@ -134,7 +141,8 @@ bool host_save_title(int slot, char *out, size_t size)
 {
     char path[1024], name[16], map[64];
     int skill;
-    snprintf(name, sizeof(name), "s%d", slot);
+    if (slot == SAVE_SLOTS) q_strlcpy(name, "auto", sizeof(name));
+    else snprintf(name, sizeof(name), "s%d", slot);
     write_path(path, sizeof(path), name, ".sav");
     return sv_save_header(path, out, size, map, sizeof(map), &skill);
 }
@@ -173,6 +181,10 @@ static void load_level(void)
     if (kind == LOAD_SAVED && !sv_restore(pending_path)) host_error("the saved game is damaged");
     sv_connect_player(kind == LOAD_SAVED);
     cl_parse(&sv.out);
+    /* not after loading or dying: that would replace a save from further on */
+    autosave.level_start = kind == LOAD_NEW || kind == LOAD_CHANGE;
+    autosave.since = autosave.calm = 0;
+    autosave.health = 0;
 }
 
 static void cmd_map(int argc, char **argv)
@@ -206,9 +218,54 @@ static void cmd_disconnect(int argc, char **argv)
     demo_next = -1;
 }
 
+/* Writes beside the file first: being stopped half way must not cost the old save. */
+static bool save_game(const char *name, const char *level_prefix)
+{
+    char path[1024], part[1100], title[64], level[24], kills[16];
+    write_path(path, sizeof(path), name, ".sav");
+    snprintf(part, sizeof(part), "%s.part", path);
+    snprintf(level, sizeof(level), "%s%.*s", level_prefix, 22 - (int)strlen(level_prefix), cl.levelname);
+    snprintf(kills, sizeof(kills), "%d/%d", cl.stats[STAT_MONSTERS], cl.stats[STAT_TOTALMONSTERS]);
+    snprintf(title, sizeof(title), "%-23skills:%7s", level, kills);
+    plat_make_dir(fs_write_dir());
+    if (!sv_save(part, title)) return false;
+    if (rename(part, path)) {           /* Windows will not rename onto a file */
+        remove(path);
+        if (rename(part, path)) return false;
+    }
+    return true;
+}
+
+/* ---- autosaves ------------------------------------------------------------ */
+
+
+/* not a moment that would be a trap to come back to */
+static bool safe_to_autosave(void)
+{
+    return host_can_save() && cl.onground && autosave.calm > 3 && cl.stats[STAT_HEALTH] >= 30;
+}
+
+static void autosave_now(void)
+{
+    if (save_game("auto", "auto: ")) con_dprintf("Autosaved.\n");
+    autosave.since = 0;
+    autosave.level_start = false;
+}
+
+static void autosave_frame(float dt)
+{
+    double every = cvar_value("autosave") * 60.0;
+    if (!host_ingame() || !cl_playing() || pending || host.dest != DEST_GAME) return;
+    autosave.calm = cl.stats[STAT_HEALTH] < autosave.health ? 0 : autosave.calm + dt;
+    autosave.health = cl.stats[STAT_HEALTH];
+    autosave.since += dt;
+    if (every <= 0) return;
+    if (autosave.level_start ? autosave.since > 0.5 && host_can_save() : autosave.since >= every && safe_to_autosave())
+        autosave_now();
+}
+
 static void cmd_save(int argc, char **argv)
 {
-    char path[1024], title[64], level[24], kills[16];
     const char *name = argc > 1 ? argv[1] : "quick";
     if (!host_can_save()) {
         con_printf("There is no game to save right now.\n");
@@ -218,13 +275,8 @@ static void cmd_save(int argc, char **argv)
         con_printf("That isn't a usable file name.\n");
         return;
     }
-    write_path(path, sizeof(path), name, ".sav");
-    snprintf(level, sizeof(level), "%.22s", cl.levelname);
-    snprintf(kills, sizeof(kills), "%d/%d", cl.stats[STAT_MONSTERS], cl.stats[STAT_TOTALMONSTERS]);
-    snprintf(title, sizeof(title), "%-23skills:%7s", level, kills);
-    plat_make_dir(fs_write_dir());
-    if (sv_save(path, title)) con_printf("Saved %s.\n", name);
-    else con_printf("Couldn't write %s.\n", path);
+    if (save_game(name, "")) con_printf("Saved %s.\n", name);
+    else con_printf("Couldn't write %s.\n", name);
 }
 
 static void cmd_load(int argc, char **argv)
@@ -706,7 +758,10 @@ static void poll_events(void)
         case EV_TOUCHDOWN: touch_down(ev.key, (float)ev.x, (float)ev.y); break;
         case EV_TOUCHMOVE: touch_move(ev.key, (float)ev.x, (float)ev.y); break;
         case EV_TOUCHUP: touch_up(ev.key); break;
-        case EV_SUSPEND: write_config(); break;
+        case EV_SUSPEND:
+            if (cvar_value("autosave") > 0 && host.dest == DEST_GAME && safe_to_autosave()) autosave_now();
+            write_config();
+            break;
         }
         if (ev.type == EV_KEY && ev.down) focused = true;
     }
@@ -795,6 +850,7 @@ static void host_frame(float dt)
 
     if (host.demo_playing) demo_frame(dt);
     else if (sv.active && !pending) server_frame(dt);
+    autosave_frame(dt);
     update_scene(dt);
     update_title();
     if (!has_arg("-noupdate") && !has_arg("-frames")) update_frame();
@@ -904,6 +960,13 @@ static void host_init(void)
     cvar_get("developer", "0", false);
     cvar_get("fps_max", "250", true);
     cvar_get("update_check", "1", true);
+    cvar_get("autosave", "2", true);        /* minutes between them; 0 is off */
+    /* where the touch buttons were moved to; empty for the usual places */
+    cvar_get("touch_fire", "", true);
+    cvar_get("touch_jump", "", true);
+    cvar_get("touch_weapon", "", true);
+    cvar_get("touch_menu", "", true);
+    cvar_get("touch_stick", "", true);
     cvar_get("vid_vsync", "0", true);
     cvar_get("r_smooth", "1", true);
     cvar_get("r_smoothlight", "1", true);
